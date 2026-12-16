@@ -1,0 +1,393 @@
+package app.lumos.fund
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import java.time.LocalDate
+import java.time.ZoneId
+
+enum class Screen { Home, Bank, Read, Review, PaperList, Question, Lesson, Settings, Api, Update, Finder, Exam, Result, Plan, Notes }
+enum class Review { Mistakes, Bookmarks, Repeated, High, Intersection, History }
+data class Turn(val question:String, val answer:String)
+data class Summary(val size:Int, val correct:Int, val total:Int)
+class StudyModel(app:Application):AndroidViewModel(app) {
+    private val context: Application get() = getApplication()
+    val library=Library(app)
+    val progress=Progress(app)
+    val coach=Coach(app)
+    var recall by mutableStateOf(false)
+    var examQuestion by mutableStateOf<Question?>(null);private set
+    val vault=Vault(app)
+    var course by mutableIntStateOf(progress.course());private set
+    var subject by mutableStateOf<SubjectData?>(null);private set
+    var screen by mutableStateOf(Screen.Home);private set
+    private val stack=mutableListOf<Screen>()
+    var loading by mutableStateOf(true);private set
+    var installed by mutableStateOf(false);private set
+    var percent by mutableIntStateOf(0);private set
+    var alert by mutableStateOf<String?>(null)
+    var records by mutableStateOf<Map<String,Record>>(emptyMap());private set
+    var stats by mutableStateOf(Stats());private set
+    var category by mutableStateOf(Course.categories[0]);private set
+    var reviewType by mutableStateOf(Review.Mistakes)
+    var earlier by mutableStateOf(false)
+    var reviewKey by mutableIntStateOf(0)
+    var session by mutableStateOf<Session?>(null);private set
+    var lesson by mutableStateOf<Lesson?>(null);private set
+    var activeLessonList by mutableStateOf<List<Topic>>(emptyList());private set
+    var book by mutableStateOf("")
+    var lastTitle by mutableStateOf("");private set
+    var lastNumber by mutableIntStateOf(0);private set
+    var lastLesson by mutableStateOf<Topic?>(null);private set
+    var api by mutableStateOf(vault.config());private set
+    var chatOpen by mutableStateOf(false)
+    var chat by mutableStateOf(listOf<Turn>());private set
+    var draft by mutableStateOf("")
+    var sending by mutableStateOf(false);private set
+    var sent by mutableStateOf("");private set
+    var chatError by mutableStateOf("");private set
+    var imageIndex by mutableIntStateOf(-1)
+    var askingFromConfig=false
+    private var currentNetwork:Network?=null
+    private var sendJob:Job?=null
+    private var generation=0
+    var loadError by mutableStateOf("");private set
+    var release by mutableStateOf<Release?>(null);private set
+    var checking by mutableStateOf(false);private set
+    var staged by mutableStateOf("");private set
+    var updateStatus by mutableStateOf("");private set
+    var updateProgress by mutableIntStateOf(0);private set
+    var busy by mutableStateOf(false);private set
+
+    init { openLibrary() }
+    fun openLibrary(){
+        if(installed || busy)return
+        loading=true; percent=0; loadError=""
+        viewModelScope.launch {
+            try {
+                val ready=withContext(Dispatchers.IO){
+                    Updates.removeOld(context)
+                    library.start { percent=it }
+                }
+                if(ready)loadSubject(course)
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){loadError=if(e is UserError)e.explanation else "学习库未能打开。请检查手机剩余空间，再重试。"}
+            finally{loading=false}
+        }
+    }
+
+    private suspend fun loadSubject(s:Int) {
+        val (data,log)=withContext(Dispatchers.IO){library.subject(s) to progress.records(s)}
+        resetChat()
+        course=s
+        subject=data; records=log; coach.load(s)
+        progress.select(s)
+        val bookmark=progress.resume(s)
+        lastTitle=bookmark?.optString("name")?:""
+        lastNumber=bookmark?.optInt("position",bookmark.optInt("no"))?:0
+        lastLesson=data.topics.find { it.id==progress.page(s) }
+        session=null;lesson=null;book="";earlier=false
+        reviewType=Review.Mistakes
+        refresh()
+        installed=true
+    }
+    private fun refresh(){
+        val midnight=LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val values=records.values
+        stats=Stats(subject?.all?.size?:0,subject?.topics?.size?:0,values.count{it.times>0},
+            values.sumOf{it.times},values.sumOf{it.hits},values.count{it.time>=midnight})
+    }
+    fun syncDate(){if(installed){coach.today();refresh()}}
+    fun choose(s:Int) {
+        if(s==course||busy||loading)return
+        val tab=screen
+        val filter=reviewType
+        perform { loadSubject(s);home(tab);reviewType=filter }
+    }
+    private fun perform(block:suspend ()->Unit){
+        if(busy)return
+        busy=true
+        viewModelScope.launch{
+            try{block()}catch(e:CancellationException){throw e}
+            catch(e:Exception){alert=e.readable("无法读取当前内容，请返回后重试。")}
+            finally{busy=false}
+        }
+    }
+    fun home(tab:Screen){
+        stack.clear();screen=tab;resetChat()
+    }
+    fun push(next:Screen) { if(screen!=next){stack+=screen;screen=next} }
+    fun back(){
+        if(busy||loading)return
+        if(chatOpen){chatOpen=false;return}
+        val from=screen
+        screen=stack.removeLastOrNull()?:Screen.Home
+        if(from==Screen.Api&&askingFromConfig){askingFromConfig=false;chatOpen=true}
+        if(from==Screen.Question||from==Screen.Lesson)resetChat()
+    }
+    fun papers(name:String){category=name; push(Screen.PaperList)}
+    fun review(mode:Review){reviewType=mode;earlier=false;reviewKey++;home(Screen.Review)}
+    fun practice(title:String,items:List<Spot>,pos:Int=0) {
+        if(items.isEmpty()){alert="当前分组暂无可练习题目";return}
+        perform { openQuestion(title,items,pos);push(Screen.Question) }
+    }
+    fun practicePaper(p:ExamPaper,fromStart:Boolean=false) {
+        perform {
+            val rows=withContext(Dispatchers.IO){library.paper(p.id)}
+            val start=if(fromStart)0 else (progress.lastPos(course,p.id)-1).coerceIn(0,rows.lastIndex)
+            openQuestion(p.title,rows,start);push(Screen.Question)
+        }
+    }
+    fun quick(){
+        val data=subject?:return
+        val next=data.all.filter { (records[it.qid]?.times?:0)==0 }.shuffled().take(10)
+        val add=if(next.size<10)(data.all-next.toSet()).shuffled().take(10-next.size) else emptyList()
+        practice("随手练 10 题",next+add)
+    }
+    fun resume(){
+        val saved=progress.resume(course)?:return quick()
+        perform {
+            val rows=withContext(Dispatchers.IO){
+                val names=saved.getJSONArray("slots").strings()
+                val all=subject!!.all.associateBy { it.qid }
+                val history=(subject!!.review.history+subject!!.earlier.history).associate { it.spot.let { sp->sp.paper+":"+sp.number to sp } }
+                val cache=subject!!.membership
+                names.mapNotNull { key ->
+                    history[key]?:run {
+                        val pid=key.substringBefore(':')
+                        val n=key.substringAfter(':').toInt()
+                        val qid=cache[pid]?.getOrNull(n-1)
+                        all[qid]?.copy(paper=pid,number=n)
+                    }
+                }
+            }
+            val n=rows.indexOfFirst {it.paper==saved.getString("paper")&&it.number==saved.getInt("no")&&it.qid==saved.getString("id")}
+            if(n<0)throw UserError("原练习已变更，请重新选题")
+            openQuestion(saved.getString("name"),rows,n,saved.optString("choice").takeIf{it.isNotEmpty()},saved.optBoolean("shown"))
+            push(Screen.Question)
+        }
+    }
+    private fun checkpoint(next:Session){
+        session=next
+        lastTitle=next.title
+        lastNumber=next.pos+1
+        progress.persist(course,next)
+    }
+    private suspend fun openQuestion(title:String,rows:List<Spot>,index:Int,choice:String?=null,reveal:Boolean=false){
+        val q=withContext(Dispatchers.IO){library.question(rows[index])}
+        resetChat()
+        checkpoint(Session(title,rows,index,q,choice,reveal))
+    }
+    fun move(pos:Int){
+        val current=session?:return
+        if(pos !in current.slots.indices)return
+        perform {openQuestion(current.title,current.slots,pos)}
+    }
+    fun answer(key:String){
+        val current=session?:return
+        if(current.revealed||busy)return
+        val q=current.question
+        val rec=(records[q.qid]?:Record()).answer(key,q.answer,System.currentTimeMillis())
+        progress.update(course,q.qid,rec)
+        records=records+(q.qid to rec)
+        checkpoint(current.copy(choice=key,revealed=true))
+        resetChat()
+        refresh();coach.updateToday(stats.today)
+    }
+    fun toggleAnswer(){
+        val current=session?:return
+        checkpoint(current.copy(choice=null,revealed=!current.revealed))
+        resetChat()
+    }
+    fun star(){
+        val id=session?.question?.qid?:return
+        val r=records[id]?:Record()
+        val next=r.copy(star=!r.star)
+        records=records+(id to next)
+        progress.update(course,id,next)
+    }
+    fun read(topic:Topic,topics:List<Topic> = subject!!.topics, selfTest:Boolean=false){
+        perform {
+            val l=withContext(Dispatchers.IO){library.lesson(topic)}
+            lesson=l;lastLesson=topic;activeLessonList=topics;recall=selfTest
+            progress.page(course,topic.id)
+            resetChat()
+            push(Screen.Lesson)
+        }
+    }
+    fun exerciseDue(){
+        coach.today()
+        val items=coach.due(subject!!,records)
+        if(items.isEmpty())return quick()
+        practice("到期复习",items.take(goalLimit()))
+    }
+    private fun goalLimit()=coach.goal.coerceAtLeast(10)
+    fun challenge(n:Int){
+        if(n !in listOf(10,20,50,100))return
+        val ids=subject!!.all.shuffled().take(n).map{it.qid}
+        coach.saveExam(Exam(ids,System.currentTimeMillis()+n*72_000L))
+        examPage(0)
+    }
+    fun examPage(pos:Int){
+        val e=coach.exam?:return
+        if(e.finished){push(Screen.Result);return}
+        if(pos !in e.ids.indices)return
+        perform {
+            val spot=subject!!.all.first{it.qid==e.ids[pos]}
+            val next=withContext(Dispatchers.IO){library.question(spot)}
+            val now=coach.exam?:return@perform
+            if(now.finished)return@perform
+            coach.saveExam(now.copy(pos=pos))
+            examQuestion=next
+            push(Screen.Exam)
+        }
+    }
+    fun examSelect(choice:String){
+        val e=coach.exam?:return
+        if(e.finished||busy||System.currentTimeMillis()>=e.until)return
+        coach.saveExam(e.copy(picks=e.picks+(e.pos to choice)))
+    }
+    fun finishExam(){
+        val e=coach.exam?:return
+        if(e.finished||busy)return
+        perform {
+            val map=subject!!.all.associateBy{it.qid}
+            val keys=withContext(Dispatchers.IO){e.ids.map{library.question(map.getValue(it)).answer}}
+            val next=e.copy(finished=true,keys=keys)
+            val updates=records.toMutableMap()
+            for((n,key) in e.picks){
+                val id=e.ids[n]
+                val log=(records[id]?:Record()).answer(key,keys[n],System.currentTimeMillis())
+                updates[id]=log
+                progress.update(course,id,log)
+            }
+            records=updates;refresh();coach.updateToday(stats.today)
+            coach.saveExam(next)
+            if(screen==Screen.Exam)screen=Screen.Result
+        }
+    }
+    fun reviewExam(missedOnly:Boolean,start:Int=0){
+        val e=coach.exam?:return
+        val data=subject!!.all.associateBy {it.qid}
+        val items=e.ids.indices.filter{!missedOnly||e.picks[it]!=e.keys[it]}.map {
+            data.getValue(e.ids[it]).copy(previous=e.picks[it]?:"未答")
+        }
+        practice("模拟复盘",items,start)
+    }
+    fun relatedQuestions(phrase:String){
+        if(phrase.isBlank())return
+        perform {
+            val ids=withContext(Dispatchers.IO){library.search(course,phrase)}
+            val related=subject!!.all.filter{it.qid in ids&&it.qid!=session?.question?.qid}.shuffled().take(10)
+            if(related.isEmpty())throw UserError("暂时没有其他匹配题，可以换个关键词搜索")
+            openQuestion("同考点 · "+phrase,related,0)
+            push(Screen.Question)
+        }
+    }
+    fun openConfig(){
+        if(chatOpen){chatOpen=false;askingFromConfig=true}
+        push(Screen.Api)
+    }
+    fun saveConfig(url:String,model:String,key:String,remember:Boolean) {
+        perform {
+            withContext(Dispatchers.IO){vault.saveApi(url,model,key,remember)}
+            api=vault.config()
+            resetChat()
+            busy=false
+            back()
+            alert="答疑服务已保存，尚未向服务发送内容"
+        }
+    }
+    fun clearApi(){vault.forgetApi();api=vault.config();resetChat();alert="已清除服务和令牌"}
+    fun currentClip()=when(screen){
+        Screen.Lesson->lesson?.clip()
+        Screen.Question->session?.clip()
+        else->null
+    }
+    fun stopSend(){
+        ++generation
+        val old=currentNetwork
+        currentNetwork=null
+        sendJob?.cancel()
+        if(old!=null)viewModelScope.launch(Dispatchers.IO){old.cancel()}
+        sending=false;sent=""
+    }
+    fun resetChat(){
+        stopSend()
+        chatOpen=false;draft="";chat=emptyList();imageIndex=-1;chatError=""
+    }
+    fun send() {
+        val c=currentClip()?:return
+        val req=draft.trim()
+        if(sending||req.isEmpty())return
+        val config=api
+        if(config.url.isEmpty()||!config.hasKey){chatError="请先配置服务地址、模型和令牌";return}
+        val history=chat.takeLast(4).flatMap { listOf(Message(true,it.question),Message(false,it.answer)) }
+        val image=c.images.getOrNull(imageIndex)
+        val net=Network()
+        val gen=++generation
+        currentNetwork=net;sending=true;sent=req;chatError=""
+        sendJob=viewModelScope.launch {
+            try {
+                val reply=withContext(Dispatchers.IO) {
+                    val token=vault.token(vault.apiName(config.url))
+                    if(token.isEmpty())throw UserError("请先配置答疑令牌")
+                    val imageData=image?.let { imageForMessage(library.image(it),it) }
+                    ensureActive()
+                    net.ask(config,token,c,history,req,imageData)
+                }
+                if(generation==gen){chat=(chat+Turn(req,reply)).takeLast(20);draft="";imageIndex=-1}
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception){if(generation==gen)chatError=e.readable("未收到有效回复，请核对模型和接口协议")}
+            finally{if(generation==gen){sending=false;sent="";currentNetwork=null}}
+        }
+    }
+
+    private fun updateJob(block:suspend ()->String){
+        if(checking)return
+        updateStatus="";checking=true;updateProgress=0
+        viewModelScope.launch {
+            try { updateStatus=withContext(Dispatchers.IO){block()} }
+            catch(e:Exception){updateStatus=e.readable("操作未完成，无法验证发布信息或安装包。")}
+            finally{checking=false}
+        }
+    }
+    fun checkRelease() {
+        release=null
+        updateJob {
+            val next=Network().latest()
+            if(next.code>BuildConfig.VERSION_CODE){
+                release=next;"发现新版 "+next.version+" · "+(next.size/1024/1024)+" MB"
+            } else if(next.code==BuildConfig.VERSION_CODE) "已是最新版本 "+next.version else "本机版本高于公开版本"
+        }
+    }
+    fun getRelease(){
+        val r=release?:return
+        staged=""
+        updateJob {
+            Network().download(r){ src->
+                staged=Updates.stage(context,src,r){updateProgress=it}
+            }
+            "安装包校验通过，可交给系统安装"
+        }
+    }
+    fun importUpdate(uri:Uri){
+        if(uri.scheme!="content")return
+        staged=""
+        updateJob {
+            staged=context.contentResolver.openInputStream(uri)?.use { input ->
+                Updates.stage(context,input,null){updateProgress=it}
+            }?:throw UserError("未能读取安装包")
+            "版本、包名和签名已核验"
+        }
+    }
+    override fun onCleared(){
+        currentNetwork?.cancel()
+        vault.clearTemp()
+        library.close()
+        super.onCleared()
+    }
+}

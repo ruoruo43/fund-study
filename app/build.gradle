@@ -1,0 +1,92 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+// Explicit local-only build. A normal build has an empty asset source set.
+def embeddedPath = providers.gradleProperty("privateLibraryDir").orNull
+def localAssets = embeddedPath ? rootProject.file(embeddedPath).canonicalFile : null
+def assetHash = ''
+if (localAssets != null) {
+    def bundle = new File(localAssets, "study.bundle")
+    if (localAssets.toPath().startsWith(rootProject.projectDir.canonicalFile.toPath()) ||
+            localAssets.list()?.sort() != ['study.bundle'] ||
+            !bundle.isFile() || bundle.canonicalFile.parentFile != localAssets) {
+        throw new GradleException('Use a separate local directory containing only study.bundle')
+    }
+    def sha = java.security.MessageDigest.getInstance('SHA-256')
+    bundle.withInputStream { input ->
+        byte[] bytes = new byte[65536]
+        for (int n = input.read(bytes); n != -1; n = input.read(bytes)) sha.update(bytes, 0, n)
+    }
+    assetHash = sha.digest().encodeHex().toString()
+}
+
+android {
+    sourceSets.main.assets.srcDirs = localAssets == null ? [] : [localAssets]
+    androidResources { noCompress += 'bundle' }
+    namespace 'app.lumos.fund'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.lumos.fund'
+        buildConfigField 'String', 'LIBRARY_SHA256', '"' + assetHash + '"'
+        minSdk 28
+        targetSdk 35
+        versionCode (project.hasProperty("qaPrevious") ? 10001 : 10100)
+        versionName (project.hasProperty("qaPrevious") ? "1.0.1" : "1.1.0")
+        resConfigs 'zh', 'en'
+    }
+    signingConfigs {
+        release {
+            if (System.getenv('FUND_KEYSTORE')) {
+                storeFile file(System.getenv('FUND_KEYSTORE'))
+                storePassword System.getenv('FUND_SIGN_PASS')
+                keyAlias 'fundstudy'
+                keyPassword System.getenv('FUND_SIGN_PASS')
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+        release {
+            debuggable false
+            if (System.getenv('FUND_KEYSTORE')) signingConfig signingConfigs.release
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    buildFeatures { compose true; buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget='17' }
+    lint { abortOnError true; checkReleaseBuilds true }
+    testOptions { unitTests.returnDefaultValues = false }
+}
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.04.01')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.core:core-ktx:1.16.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-core:1.7.8'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+    testImplementation 'com.squareup.okhttp3:okhttp-tls:4.12.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+tasks.register("runtimeInventory") {
+    def dest = file("build/reports/study/runtime.txt")
+    outputs.file(dest)
+    outputs.upToDateWhen { false }
+    doLast {
+        dest.parentFile.mkdirs()
+        def artifacts = configurations.releaseRuntimeClasspath.resolvedConfiguration.resolvedArtifacts
+        def ids = artifacts.collect { it.moduleVersion.id.toString() }.unique().sort()
+        dest.setText(ids.join("\n") + "\n", "UTF-8")
+    }
+}
