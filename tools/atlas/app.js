@@ -42,13 +42,25 @@
     marks[item.id]=clean;
   }
   let book=data.courses.find(c=>c.id===saved.course)||data.courses[0];
-  const last=Object.create(null);
-  for(const c of data.courses) last[c.id]=c.cards.find(x=>x.code===saved.last?.[c.id])?.code||c.cards[0].code;
-  let card=book.cards.find(x=>x.code===last[book.id]);
+  // Edition and course are part of the storage key/destination. Keep a typed screen
+  // and its exact ID together so a restart never silently substitutes the first card.
+  const positions=Object.create(null);
+  for(const c of data.courses) {
+    const raw=saved.positions?.[c.id], legacy=c.cards.find(x=>x.code===saved.last?.[c.id]);
+    const prior=typeof raw==="string"?raw.slice(2):"";
+    if(typeof raw==="string" && raw.startsWith("c:") && c.cards.some(x=>x.code===prior)) positions[c.id]=raw;
+    else if(typeof raw==="string" && raw.startsWith("s:") && c.diagrams.some(x=>x.section===prior)) positions[c.id]=raw;
+    else if(legacy) positions[c.id]=(c.cards.find(x=>x.section===legacy.section)===legacy?"s:"+legacy.section:"c:"+legacy.code);
+  }
+  const resumeCard=c=>{
+    const position=positions[c.id], id=position?.slice(2);
+    return (position?.startsWith("c:")?c.cards.find(x=>x.code===id):c.cards.find(x=>x.section===id))||c.cards[0];
+  };
+  let card=resumeCard(book);
   let scene=book.diagrams.find(x=>x.section===card.section);
   let mode="home", focus=0, read=!!saved.read, dark=saved.dark??matchMedia("(prefers-color-scheme: dark)").matches;
   let revealed=false, rated=false, openNote=false, round=null, lab=null, ticks=[], query="", filter="全部";
-  let toggles=new Set(), drafts=new Map(), extras=new Set(), visited=new Set(Array.isArray(saved.visited)?saved.visited:[]), timer;
+  let toggles=new Set(), drafts=new Map(), extras=new Set(), timer;
   const marked=c=>marks[c.id]||{};
   const isDue=c=>marked(c).lastDay>=0 && marked(c).dueDay<=day();
   const plan=()=>StudyEngine.route(book,marks,day());
@@ -58,7 +70,7 @@
   const showStatus=()=>{$("#status").textContent=persistent?"":"当前浏览器不允许保存。本次记录仅在这个窗口打开期间有效。"};
   function save() {
     if(!persistent)return;
-    try{localStorage.setItem(storageKey,JSON.stringify({course:book.id, marks, last, read, dark, visited:[...visited]}))}
+    try{localStorage.setItem(storageKey,JSON.stringify({course:book.id, marks, positions, read, dark}))}
     catch{persistent=false;showStatus()}
   }
   function toast(message) {
@@ -122,10 +134,11 @@
     return `<div class="focus-page landing">
       <header class="focus-title"><h1>学习</h1><p>${h(book.name)}</p></header>
       <section class="start-card">
-        <div class="between"><div><small>${visited.has(book.id)||last[book.id]!==book.cards[0].code?"上次学到":"从这里开始"}</small>
-          <h2>${h(scene.title)}</h2><p>第 ${chapter().number} 章 · ${h(scene.section)}</p></div>
+        <div class="between"><div><small>${positions[book.id]?"上次学到":"从这里开始"}</small>
+          <h2>${h(positions[book.id]?.startsWith("c:")?card.title:scene.title)}</h2>
+          <p>${positions[book.id]?.startsWith("c:")?"考点卡 · "+h(card.code):"第 "+chapter().number+" 章 · "+h(scene.section)}</p></div>
           ${art("sail")}</div>
-        ${button("section",scene.section,"继续学习","primary")}
+        ${button("resume","","继续学习","primary")}
       </section>
       <div class="plain-list">
         ${p.batch.length?quiet("begin","","回忆 "+p.batch.length+" 张",p.due.length?p.due.length+" 张已到期":"","repeat"):""}
@@ -598,15 +611,15 @@
       render();
     }
   }
-  function choose(c, recordVisit=true) {
+  function choose(c, screen="s") {
     if (!c) return;
     if(dialog.open){round=null;dialog.close()}
     const different=scene.section!==c.section;
     if(different){ extras.delete("case"); extras.delete("recap"); extras.delete("cue"); extras.delete("related"); }
     card=c;
     scene=book.diagrams.find(s=>s.section===card.section);
-    if(recordVisit)visited.add(book.id);
-    last[book.id]=c.code;
+    if(screen==="c")positions[book.id]="c:"+c.code;
+    if(screen==="s")positions[book.id]="s:"+c.section;
     if(different){focus=0;picked=-1;pair=[0,1];live=false;toggles.clear();}
     revealed=false;rated=false;openNote=drafts.has(c.id);
     mode="map";
@@ -655,11 +668,16 @@
       case "course":
         book=data.courses.find(c=>c.id===Number(value));
         query="";filter="全部";lab=null;extras.clear();focus=0;picked=-1;pair=[0,1];live=false;toggles.clear();
-        choose(book.cards.find(c=>c.code===last[book.id]),false);
+        choose(resumeCard(book),null);
         mode="home";
         break;
+      case "resume":
+        if(positions[book.id]?.startsWith("c:")){
+          choose(resumeCard(book),"c");extras.add("recap");extras.add("cue");target="#cue";
+        } else choose(resumeCard(book),"s");
+        break;
       case "section":
-        choose(book.cards.find(c=>c.section===value));
+        choose(book.cards.find(c=>c.section===value),"s");
         break;
       case "offset": {
         const to=book.diagrams[book.diagrams.indexOf(scene)+Number(value)];
@@ -715,9 +733,9 @@
       }
       case "reading":read=value==="1";save();scroll=false;break;
       case "card":
-        choose(book.cards.find(c=>c.code===value));extras.add("recap");extras.add("cue");target="#cue";break;
+        choose(book.cards.find(c=>c.code===value),"c");extras.add("recap");extras.add("cue");target="#cue";break;
       case "another":
-        choose(book.cards[(book.cards.indexOf(card)+1)%book.cards.length]);extras.add("recap");extras.add("cue");target="#cue";break;
+        choose(book.cards[(book.cards.indexOf(card)+1)%book.cards.length],"c");extras.add("recap");extras.add("cue");target="#cue";break;
       case "pin":
         marks[card.id]={...marked(card),pinned:!marked(card).pinned};
         save();toast(marked(card).pinned?"已收藏":"已取消收藏");

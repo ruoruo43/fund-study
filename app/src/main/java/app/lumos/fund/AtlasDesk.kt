@@ -21,6 +21,13 @@ internal data class RecallRun(val cards: List<AtlasCard>, val results: List<Bool
     val correct get() = results.count { it }
 }
 
+/** A single persisted value encodes both the screen and its exact destination. */
+internal data class AtlasContinuation(val scene: AtlasScene, val card: AtlasCard? = null) {
+    val title get() = card?.goal?.label ?: scene.title
+    val subtitle get() = if (card == null) "第 ${scene.chapter} 章 · ${scene.code}" else "考点卡 · ${card.code}"
+    val destination get() = card?.let { AtlasPage.Cue(it.code) } ?: AtlasPage.Section(scene.code)
+}
+
 internal sealed interface AtlasPage {
     data object Home : AtlasPage
     data class Chapter(val number: Int) : AtlasPage
@@ -56,7 +63,12 @@ internal class AtlasDesk(
     fun syncDay() { day = clock() }
     fun marks(course: Int) = snapshot.records[course].orEmpty()
     fun mark(card: AtlasCard) = marks(card.goal.course)[card.code] ?: AtlasMark()
-    fun resume(book: AtlasBook) = snapshot.preferences[cursorKey(book.course)]?.let(book.byCode::get)
+    fun resume(book: AtlasBook): AtlasContinuation? {
+        val raw = snapshot.preferences[cursorKey(book.course)] ?: return null
+        if (raw.startsWith("s:")) return book.sceneIndex[raw.removePrefix("s:")]?.let { AtlasContinuation(it) }
+        // Released 1.4.0 used an unprefixed value and only saved actual card visits.
+        return book.byCode[raw.removePrefix("c:")]?.let { AtlasContinuation(it.scene, it) }
+    }
 
     init {
         scope.coroutineContext[Job]?.invokeOnCompletion { archive.close() }
@@ -161,7 +173,12 @@ internal class AtlasDesk(
         prefer(PREF_COURSE, course.toString())
     }
     fun toggleReading() = prefer(PREF_READING, if (reading) "0" else "1")
-    fun visit(card: AtlasCard) = prefer(cursorKey(card.goal.course), card.code)
+    fun visit(card: AtlasCard) {
+        if (!withinRound) prefer(cursorKey(card.goal.course), "c:" + card.code)
+    }
+    fun visit(scene: AtlasScene) {
+        if (!withinRound) prefer(cursorKey(scene.course), "s:" + scene.code)
+    }
 
     private fun change(card: AtlasCard, next: AtlasMark, saved: () -> Unit) {
         if (!ready || saving) return

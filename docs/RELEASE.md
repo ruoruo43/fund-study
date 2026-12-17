@@ -14,9 +14,9 @@
 
 ## 1.4.0 离线图解核验
 
-- 正式渠道仍是 `app.lumos.fund`，版本 1.4.0 / 10400。核对实际 APK 的版本、证书 SHA-256、v2 验签和 4 字节对齐。先用正式上个版本做覆盖测试，再检查稳定渠道和下载摘要。未签名构建只用于本地检查，不能发布。
+- 正式渠道仍是 `app.lumos.fund`，版本 1.4.1 / 10401。核对实际 APK 的版本、证书 SHA-256、v2 验签和 4 字节对齐。先用正式上个版本做覆盖测试，再检查稳定渠道和下载摘要。未签名构建只用于本地检查，不能发布。
 - 编译时带上 `-PexportAtlas` 可按[图解说明](ATLAS.md)复核公开数据、计算和界面。公开图解直接从源码生成，不需安装私人学习库。网页和 JSON 不应混入 APK 的 assets。
-- `-PatlasPreview` 仅用于分离的离线测试应用，包名后缀 `.atlas`，无联网和更新权限，不能作为正式升级。用 `python tools/check_release.py 待检文件 10400 --atlas-preview` 核对测试变体，随后必须重新构建并核对正常变体。
+- `-PatlasPreview` 仅用于分离的离线测试应用，包名后缀 `.atlas`，无联网和更新权限，不能作为正式升级。用 `python tools/check_release.py 待检文件 10401 --atlas-preview` 核对测试变体，随后必须重新构建并核对正常变体。
 
 ### 升级兼容性
 
@@ -33,7 +33,7 @@
 ```sh
 python tools/prepare_library.py /local/source.zip /local/embedded --sha256 "<独立核对过的归档摘要>"
 ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease -PprivateLibraryDir=/local/embedded --dependency-verification strict
-python tools/check_release.py /local/app-release.apk 10400 --embedded
+python tools/check_release.py /local/app-release.apk 10401 --embedded
 ```
 
 生成目录只允许包含 study.bundle。构建脚本计算其摘要，仅在内置版中写入。运行时从签名 APK 流式写入本机临时目录，校验路径、文件数量、大小、完整性和数据库结构，通过后再整体切换。目录已准备好时直接复用，更新程序不会重置进度。资料内容不因内置而获得加密保护，持有内置 APK 的人可能提取其中的数据。内置版仅供本地持有，切勿与公开版混发。

@@ -40,7 +40,7 @@ def initial_focus(page):
     assert page.locator(".start-card .primary").count() == 1
     assert not page.locator("#visual").is_visible()
     assert not page.locator("#mastery").is_visible()
-    press(page, "section", "1.1", ".start-card")
+    press(page, "resume", parent=".start-card")
     assert page.locator(".harbor").is_visible()
     assert not page.locator(".thinking").is_visible()
     assert not page.locator("#cue").is_visible()
@@ -59,8 +59,27 @@ def initial_focus(page):
     section = page.locator("h1").inner_text()
     page.reload()
     assert page.locator(".start-card h2").inner_text() in section
-    press(page, "section", parent=".start-card")
+    press(page, "resume", parent=".start-card")
     assert page.locator("h1").inner_text() == section
+    press(page, "section", "1.1", "#menu")
+    press(page, "fold", "recap")
+    page.locator(".cue-row").nth(1).click()
+    prompt=page.locator("#cue .ask").inner_text()
+    code=page.locator("#cue .pill").first.inner_text()
+    assert code.endswith(".b")
+    # Site reload exercises persisted local storage, not the existing viewer's DOM state.
+    page.reload()
+    assert page.locator(".start-card .primary").count()==1
+    assert "考点卡 · "+code in page.locator(".start-card").inner_text()
+    press(page, "resume", parent=".start-card")
+    assert page.locator("#cue .ask").inner_text()==prompt
+    assert page.locator("#cue .pill").first.inner_text()==code
+    assert count_marks(page)==0
+    # Original desktop format did not store a screen type. Non-first IDs are unambiguous.
+    page.evaluate("(code) => localStorage.setItem('zhiyu-atlas/v1/2026', JSON.stringify({course:1,last:{1:code},marks:{}}))",code)
+    page.reload()
+    press(page, "resume", parent=".start-card")
+    assert page.locator("#cue .ask").inner_text()==prompt
 
 def verify_coverage(page, data):
     art = json.loads(page.locator("#art").text_content())
@@ -186,7 +205,7 @@ def offline_review(page, folder):
     click("vote", 0)
     assert "待回忆" in page.locator("#cue").inner_text()
     page.reload()
-    assert page.locator(".start-card h2").inner_text() == "金融市场"
+    assert "考点卡" in page.locator(".start-card p").inner_text()
     click("search", parent="#top")
     page.locator("#find").fill("金融市场 分母")
     assert page.locator(".result-card").count() == 1
@@ -231,7 +250,7 @@ def offline_review(page, folder):
     click("confirmBackup")
     page.reload()
     assert count_marks(page, 1) == 5
-    click("section", parent=".start-card")
+    click("resume", parent=".start-card")
     open_first_cue(page)
     click("reveal")
     assert page.locator("#cue .note").inner_text() == note
@@ -297,7 +316,7 @@ def main():
             page.add_init_script("Object.defineProperty(window, 'localStorage', {get(){throw Error()}})")
             page.reload()
             assert "不允许保存" in page.locator("#status").inner_text()
-            press(page, "section", parent=".start-card")
+            press(page, "resume", parent=".start-card")
             open_first_cue(page)
             page.locator("#cue [data-a=reveal]").click()
             assert page.locator("#cue .answer").is_visible()

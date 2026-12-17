@@ -119,7 +119,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
     val desk = vm.atlas
     val plan = atlasRoute(desk, book)
     val resume = desk.resume(book)
-    val chapterTarget = resume ?: plan.batch.firstOrNull() ?: book.cards.first()
+    val chapterTarget = resume ?: AtlasContinuation((plan.batch.firstOrNull() ?: book.cards.first()).scene)
     val pending = vm.subject?.let { data ->
         val records = vm.records
         remember(data, book, records) { pendingSections(data, book, records) }
@@ -148,10 +148,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
             }
         }
         if (standalone) item {
-            StudyStartCard(if (resume != null) "上次学到" else "从这里开始", chapterTarget.scene.title,
-                "第 ${chapterTarget.scene.chapter} 章 · ${chapterTarget.scene.code}") {
-                desk.go(AtlasPage.Section(chapterTarget.scene.code))
-            }
+            StudyStartCard(if (resume != null) "上次学到" else "从这里开始", chapterTarget.title,
+                chapterTarget.subtitle) { desk.go(chapterTarget.destination) }
         }
         item {
             Column {
@@ -162,7 +160,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
                     QuietRow("我的收藏") { desk.go(AtlasPage.Browse(AtlasFilter.Pinned)) }
                     QuietRow("我的笔记") { desk.go(AtlasPage.Browse(AtlasFilter.Notes)) }
                     QuietRow("待回忆", "${plan.due.size} 张") { desk.go(AtlasPage.Browse(AtlasFilter.Due)) }
-                    if (resume != null) QuietRow("上次打开的考点卡", resume.goal.label) { desk.go(AtlasPage.Cue(resume.code)) }
                     Hint("已自评 ${plan.reviewed} / ${book.cards.size}")
                 }
             }

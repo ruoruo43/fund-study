@@ -132,7 +132,7 @@ private val days=listOf("一","二","三","四","五","六","日")
     val book = StudyAtlas.book(vm.course)
     val plan = atlasRoute(desk, book)
     val resume = desk.resume(book)
-    val current = resume ?: plan.batch.firstOrNull() ?: book.cards.first()
+    val current = resume ?: AtlasContinuation((plan.batch.firstOrNull() ?: book.cards.first()).scene)
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 30.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)) {
         item {
@@ -144,9 +144,8 @@ private val days=listOf("一","二","三","四","五","六","日")
         item {
             if (desk.ready) StudyStartCard(
                 if (resume != null) "上次学到" else "从这里开始",
-                current.scene.title,
-                "第 ${current.scene.chapter} 章 · ${current.scene.code}"
-            ) { vm.openAtlas(section = current.scene.code) }
+                current.title, current.subtitle
+            ) { vm.openAtlas(code = current.card?.code, section = current.scene.code) }
             else LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         item {

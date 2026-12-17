@@ -70,9 +70,7 @@ import androidx.compose.ui.semantics.traversalIndex
     val cards = book.byScene.getValue(scene.code)
     val related = book.sceneIndex.getValue(scene.related)
     val labs = cards.mapNotNull { it.lab }.distinct()
-    LaunchedEffect(scene.code) {
-        if (!desk.withinRound && desk.resume(book)?.scene?.code != scene.code) desk.visit(cards.first())
-    }
+    LaunchedEffect(scene.uid) { desk.visit(scene) }
     Top("${scene.code}  ${scene.title}", back) {
         TextButton(onClick = desk::toggleReading, contentPadding = PaddingValues(horizontal = 5.dp)) {
             Text(if (desk.reading) "返回图解" else "顺序阅读", fontSize = 14.sp)

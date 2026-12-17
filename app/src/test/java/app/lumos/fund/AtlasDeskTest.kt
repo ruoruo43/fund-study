@@ -86,8 +86,8 @@ class AtlasDeskTest {
         desk.rate(b, false)
         desk.visit(equity.cards.last())
         val reopened = open()
-        assertEquals(a.code, reopened.resume(law)?.code)
-        assertEquals(equity.cards.last().code, reopened.resume(equity)?.code)
+        assertEquals(a.code, reopened.resume(law)?.card?.code)
+        assertEquals(equity.cards.last().code, reopened.resume(equity)?.card?.code)
         assertEquals(3, reopened.preferred)
         assertTrue(reopened.reading)
         assertTrue(reopened.mark(a).pinned)
@@ -100,6 +100,46 @@ class AtlasDeskTest {
         reopened.syncDay()
         assertTrue(reopened.mark(a).due(reopened.day))
         assertTrue(alerts.isEmpty())
+    }
+
+    @Test fun legacyAndNewCardCursorsResumeTheExactNonFirstCardAfterRestart() {
+        val second = law.byScene.getValue("1.1")[1]
+        store.prefer(cursorKey(1), second.code) // public 1.4.0 format
+        val desk = open()
+        assertEquals(AtlasPage.Cue(second.code), desk.resume(law)?.destination)
+        val later = law.byScene.getValue("1.1").last()
+        desk.visit(later)
+        val reopened = open()
+        assertEquals(AtlasPage.Cue(later.code), reopened.resume(law)?.destination)
+        assertEquals("考点卡 · " + later.code, reopened.resume(law)?.subtitle)
+        assertTrue(reopened.marks(1).isEmpty())
+    }
+
+    @Test fun switchingBetweenSectionAndCardKeepsCourseAndDestinationDistinct() {
+        val desk = open()
+        val card = law.byScene.getValue("1.1")[1]
+        desk.visit(card)
+        desk.visit(equity.scenes[2])
+        desk.visit(card.scene)
+        val restarted = open()
+        assertEquals(AtlasPage.Section(card.scene.code), restarted.resume(law)?.destination)
+        assertNull(restarted.resume(law)?.card)
+        assertEquals(AtlasPage.Section(equity.scenes[2].code), restarted.resume(equity)?.destination)
+        restarted.visit(card)
+        assertEquals(AtlasPage.Cue(card.code), open().resume(law)?.destination)
+    }
+
+    @Test fun stalePositionAndTemporaryRecallHintsNeverReplaceRealCursor() {
+        store.prefer(cursorKey(3), "c:0.9.x")
+        val desk = open()
+        assertNull(desk.resume(equity))
+        val card = law.byScene.getValue("1.1")[1]
+        desk.visit(card)
+        desk.begin(law.cards.take(3))
+        desk.visit(law.scenes.last())
+        desk.visit(law.cards.last())
+        assertEquals(AtlasPage.Cue(card.code), open().resume(law)?.destination)
+        assertTrue(desk.marks(1).isEmpty())
     }
 
     @Test fun fixedRoundDoesNotReshuffleOrCountReviewingTheDiagram() {
