@@ -85,22 +85,13 @@ import kotlinx.coroutines.*
         catch(e:Exception){Result.failure(e)}
     }
     val note=lesson?.getOrNull()
-    var image by remember{mutableStateOf(!vm.preferText)}
     if(lesson==null) LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
     else if(note==null)Placeholder("讲义暂时无法读取","返回列表后重试。")
     else LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(11.dp)){
         item{
             Heading(topic.title,20)
             Hint(topic.pages,color=Pine)
-            ChipRail(listOf("文字","原版"),if(image)1 else 0){image=it==1}
         }
-        if(image)itemsIndexed(note.images){i,part->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White).padding(8.dp)){
-                StudyImage(vm,part,i)
-            }
-        }else {
-            item{Hint("数字和公式请核对原版。",color=Amber)}
-            readingBlocks(note,vm.readingSize)
-        }
+        readingBlocks(note,vm.readingSize)
     }
 }

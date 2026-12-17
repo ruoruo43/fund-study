@@ -81,7 +81,7 @@ internal class MockDesk(
                     syllabus(data.course,data.papers,data.topics),focus)
                 val pending=archive.active?.missing?.toSet()
                 val refs=p.targets.indices.filter{pending==null||it+1 in pending}.map{i->
-                    p.reference(i,data.topicById){library.lesson(it).text}
+                    p.reference(i,data.topicById){library.sourceText(it)}
                 }
                 p to refs
             }

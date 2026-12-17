@@ -31,7 +31,7 @@ data class Stats(val questions: Int = 0, val topics: Int = 0, val answered: Int 
 data class WrongItem(val spot: Spot, val record: String, val wrong: Int, val day: String, val high: Boolean)
 data class ReviewData(val history: List<WrongItem> = emptyList(), val high: List<Spot> = emptyList(), val chapters: List<Pair<String, Int>> = emptyList())
 data class Session(val title: String, val slots: List<Spot>, val pos: Int, val question: Question,
-                   val choice: String? = null, val revealed: Boolean = false, val attempts: Map<Int,String> = emptyMap(),val paperId:String?=null) {
+                   val choice: String? = null, val revealed: Boolean = false, val attempts: Map<Int,String> = emptyMap(),val paperId:String?=null,val dailyDate:Long?=null) {
     val spot get() = slots[pos]
     val answered get() = attempts.count { it.value.isNotEmpty() }
     fun resultAt(i:Int,keys:Map<String,String>)=when(val pick=attempts[i]){null->0;""->3;else->if(pick==keys[slots[i].qid])1 else 2}

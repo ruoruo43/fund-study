@@ -9,8 +9,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class Marker(val title:String,val position:Int)
-internal data class Training(val records:Map<String,Record>,val marker:Marker?,val last:Map<String,Int>,val exam:Exam?,val days:Map<Long,Int>)
+internal data class Training(val records:Map<String,Record>,val marker:Marker?,val last:Map<String,Int>,val exam:Exam?,val days:Map<Long,Int>,val round:DayRound?)
 internal data class Resume(val title:String,val slots:List<Spot>,val pos:Int,val attempts:Map<Int,String>,val paperId:String?)
+
+internal data class DayRound(val day:Long,val items:List<Spot>,val pos:Int,val picks:Map<Int,String>){
+    val answered get()=picks.count{it.value.isNotEmpty()}
+    val open get()=answered<items.size
+    val next get()=items.indices.map{(it+pos)%items.size}.firstOrNull{picks[it].isNullOrEmpty()}?:pos
+}
+internal fun Session.dailyRound()=dailyDate?.let{DayRound(it,slots,pos,attempts)}
+internal fun readRound(day:Long,ids:String,pos:Int,answers:String,pool:Map<String,Spot>):DayRound?=runCatching{
+    val tokens=JSONArray(ids).strings()
+    require(tokens.size in 1..10&&tokens.distinct().size==tokens.size&&pos in tokens.indices)
+    val choices=JSONArray(answers)
+    require(choices.length()==tokens.size)
+    val attempts=buildMap<Int,String>{for(i in tokens.indices)if(!choices.isNull(i))put(i,choices.getString(i))}
+    DayRound(day,tokens.map{pool.getValue(it)},pos,restoreAttempts(attempts,tokens.size))
+}.getOrNull()
 
 internal fun importRecord(value:String):Record?=runCatching {
     val o=JSONObject(value)
@@ -21,7 +36,7 @@ internal fun importRecord(value:String):Record?=runCatching {
 }.getOrNull()
 
 /** Writable progress is independent of the signed, read-only study database. */
-class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,2) {
+class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
     private val legacy=context.getSharedPreferences("progress_v1",Context.MODE_PRIVATE)
     init { setWriteAheadLoggingEnabled(true) }
     private val config=context.getSharedPreferences("preferences",Context.MODE_PRIVATE)
@@ -31,6 +46,14 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,2) {
     fun page(s:Int,id:String){config.edit{putString("lastLesson$s",id)}}
     fun preference(key:String,default:Int=0)=config.getInt(key,default)
     fun preferenceSet(key:String,value:Int){config.edit{putInt(key,value)}}
+
+    fun savedTopics(s:Int)=config.getStringSet("pinned$s",emptySet()).orEmpty().toSet()
+    fun saveTopics(s:Int,ids:Set<String>){config.edit{putStringSet("pinned$s",ids)}}
+    fun readingPosition(key:String)=config.getLong("reading-$key",0L)
+    fun keepReadingPosition(key:String,index:Int,offset:Int){
+        val pos=(index.toLong() shl 32) or (offset.toLong() and 0xffffffffL)
+        if(readingPosition(key)!=pos)config.edit{putLong("reading-$key",pos)}
+    }
 
     override fun onCreate(db:SQLiteDatabase){
         db.execSQL("CREATE TABLE answers (course INTEGER, id TEXT, n INTEGER, hits INTEGER, misses INTEGER, streak INTEGER, pending INTEGER, choice TEXT, star INTEGER, at INTEGER, PRIMARY KEY(course,id))")
@@ -42,13 +65,18 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,2) {
         db.execSQL("CREATE TABLE last_exam (course INTEGER PRIMARY KEY, payload TEXT)")
         db.execSQL("CREATE TABLE imported (course INTEGER PRIMARY KEY)")
         addPaperHistory(db)
+        addRounds(db)
+    }
+    private fun addRounds(db:SQLiteDatabase){
+        db.execSQL("CREATE TABLE rounds(course INTEGER PRIMARY KEY,day INTEGER,ids TEXT,pos INTEGER,picks TEXT)")
     }
     private fun addPaperHistory(db:SQLiteDatabase) {
         db.execSQL("CREATE TABLE paper_history (course INTEGER,paper TEXT,position INTEGER,choice TEXT,PRIMARY KEY(course,paper,position))")
     }
     override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int){
-        check(old==1&&new==2)
-        addPaperHistory(db)
+        check(old in 1..2&&new==3)
+        if(old==1)addPaperHistory(db)
+        if(old<3)addRounds(db)
     }
     private fun put(db:SQLiteDatabase,s:Int,id:String,r:Record){
         db.execSQL("INSERT OR REPLACE INTO answers VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -132,7 +160,10 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,2) {
         val exam=db.rawQuery("SELECT payload FROM last_exam WHERE course=?",args).use{
             if(it.moveToFirst())runCatching{Exam.parse(it.getString(0))}.getOrNull() else null
         }
-        return Training(log,marker,last,exam,days)
+        val round=db.rawQuery("SELECT day,ids,pos,picks FROM rounds WHERE course=?",args).use{r->
+            if(r.moveToFirst())readRound(r.getLong(0),r.getString(1),r.getInt(2),r.getString(3),data.byId)else null
+        }
+        return Training(log,marker,last,exam,days,round)
     }
     internal fun restore(data:SubjectData):Resume? {
         val args=arrayOf(data.course.toString())
@@ -179,6 +210,16 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,2) {
             if(selection){
                 selected(this,s,item.pos,item.attempts[item.pos])
                 item.paperId?.let{savePaperChoice(this,s,it,item.pos,item.attempts[item.pos])}
+            }
+            item.dailyDate?.let{date->
+                if(replace){
+                    execSQL("INSERT OR REPLACE INTO rounds VALUES (?,?,?,?,?)",arrayOf<Any>(
+                        s,date,JSONArray(item.slots.map{it.qid}).toString(),item.pos,
+                        JSONArray(item.slots.indices.map{item.attempts[it]?:JSONObject.NULL}).toString()))
+                }else if(selection){
+                    execSQL("UPDATE rounds SET picks=? WHERE course=? AND day=?",arrayOf<Any>(
+                        JSONArray(item.slots.indices.map{item.attempts[it]?:JSONObject.NULL}).toString(),s,date))
+                }else execSQL("UPDATE rounds SET pos=? WHERE course=? AND day=?",arrayOf<Any>(item.pos,s,date))
             }
             if(record!=null)put(this,s,spot.qid,record)
             if(today!=null)storeDay(this,s,today)

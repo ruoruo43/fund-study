@@ -265,12 +265,9 @@ import androidx.compose.ui.semantics.semantics
         IconButton(onClick={vm.setReading(vm.readingSize+1)},enabled=vm.readingSize<23){Icon(Icons.Default.Add,"增大字号")}
     }
     Text("适用于试题、讲义文字和解析。",color=Muted,fontSize=vm.readingSize.sp,lineHeight=(vm.readingSize+9).sp)
-    Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically){
-        Text("优先阅读文字版",modifier=Modifier.weight(1f),fontSize=15.sp)
-        Switch(checked=vm.preferText,onCheckedChange=vm::setTextMode)
-    }
+    Hint("讲义保留重点色。浅色与深色会使用不同的标注颜色。",Modifier.padding(top=10.dp))
 }
 @Composable fun ReadingOptions(vm:StudyModel,close:()->Unit){
     AlertDialog(onDismissRequest=close,text={Column(Modifier.verticalScroll(rememberScrollState())){DisplayControls(vm)}},
-        confirmButton={TextButton(onClick=close){Text("完成")}},dismissButton={TextButton(onClick={vm.setReading(17);vm.setTheme(0);vm.setTextMode(true)}){Text("恢复默认")}})
+        confirmButton={TextButton(onClick=close){Text("完成")}},dismissButton={TextButton(onClick={vm.setReading(17);vm.setTheme(0)}){Text("恢复默认")}})
 }

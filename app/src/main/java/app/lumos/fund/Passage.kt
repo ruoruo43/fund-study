@@ -3,8 +3,8 @@ package app.lumos.fund
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Passage(val text:String,val grid:StudyGrid?=null)
-data class GridCell(val left:Int,val top:Int,val right:Int,val bottom:Int,val value:String)
+data class Passage(val text:String,val grid:StudyGrid?=null,val ink:InkStyle=InkStyle())
+data class GridCell(val left:Int,val top:Int,val right:Int,val bottom:Int,val value:String,val ink:InkStyle=InkStyle())
 data class StudyGrid(val columns:List<Float>,val rows:Int,val cells:List<GridCell>)
 
 private data class Region(val l:Double,val t:Double,val r:Double,val b:Double,val value:String)
@@ -76,15 +76,97 @@ internal fun StudyGrid.portrait():StudyGrid {
     val caption=cells.singleOrNull{it.left==0&&it.right==1&&it.top==0&&it.bottom==2}
     val skip=if(caption==null)0 else 1
     val next=mutableListOf<GridCell>()
-    if(caption!=null)next.add(GridCell(0,0,2,1,caption.value))
+    if(caption!=null)next.add(caption.copy(left=0,top=0,right=2,bottom=1))
     for(c in skip until columns.size){
         val heading=cells.singleOrNull{it.left==c&&it.right==c+1&&it.top==0&&it.bottom==1}?:return this
         if(heading.value.length>18)return this
         val body=cells.singleOrNull{it.left==c&&it.right==c+1&&it.top==1&&it.bottom==2}?:return this
         val y=c
-        next.add(GridCell(0,y,1,y+1,heading.value))
-        next.add(GridCell(1,y,2,y+1,body.value))
+        next.add(heading.copy(left=0,top=y,right=1,bottom=y+1))
+        next.add(body.copy(left=1,top=y,right=2,bottom=y+1))
     }
     if(next.size!=cells.size)return this
     return StudyGrid(listOf(.30f,.70f),columns.size,next)
+}
+
+/** Positions refer only to a single page in the local signed library. */
+internal data class PrintedBlock(val raw:JSONObject,val style:InkStyle,val cells:List<InkStyle>)
+internal fun printBlock(raw:JSONObject,page:InkPage?):PrintedBlock{
+    val cells=raw.optJSONArray("cells")
+    val parts=if(cells!=null&&cells.length()>1)List(cells.length()){i->
+        val item=cells.getJSONArray(i)
+        page?.style(item.getString(4),item,true)?:InkStyle()
+    }else emptyList()
+    val tone=if(parts.isEmpty())page?.style(raw.getString("text"),raw.getJSONArray("box")) else null
+    return PrintedBlock(raw,tone?:InkStyle(),parts)
+}
+
+internal fun applyInk(original:String,source:List<PrintedBlock>):List<Passage>{
+    var cursor=0
+    var start=0
+    val ranges=mutableListOf<InkSpan>()
+    val sections=mutableListOf<Passage>()
+    fun flush(end:Int){
+        if(end>start)sections+=Passage(original.substring(start,end),ink=InkStyle(ranges.toList()))
+        ranges.clear()
+    }
+    for(block in source){
+        val text=block.raw.optString("text")
+        if(text.isBlank())continue
+        val index=original.indexOf(text,cursor)
+        if(index<0)continue
+        val grid=block.raw.optJSONArray("cells")?.let{readGrid(text,it)}
+        if(grid!=null){
+            flush(index)
+            val decorated=grid.copy(cells=grid.cells.mapIndexed{i,c->c.copy(ink=block.cells.getOrNull(i)?:InkStyle())})
+            sections+=Passage(text,decorated)
+            start=index+text.length
+        }else{
+            val shift=index-start
+            block.style.ranges.forEach{r->ranges+=r.copy(from=r.from+shift,until=r.until+shift)}
+        }
+        cursor=index+text.length
+    }
+    flush(original.length)
+    return sections.ifEmpty{listOf(Passage(original))}
+}
+
+private val lead=Regex("^(?:【|〔|[一二三四五六七八九十]+[、.]|第.{1,6}[章节]|[（(][一二三四五六七八九十0-9]+[)）]|[0-9]{1,2}[、．.]([^0-9]|$)|[A-D][.、\\s0-9]|答[：:]|例[：:]|案例|解析|记忆|提示|备注|公式|注意|总结|[①-⑳])")
+internal fun Passage.reflow():List<Passage>{
+    if(grid!=null||text.isBlank())return listOf(this)
+    val initial=mutableListOf<Passage>()
+    var offset=0
+    var previous=""
+    var buffer=StringBuilder()
+    var marks=mutableListOf<InkSpan>()
+    fun end(){
+        if(buffer.isNotEmpty())initial+=Passage(buffer.toString(),ink=InkStyle(marks))
+        buffer=StringBuilder();marks=mutableListOf()
+    }
+    for(raw in text.split('\n')){
+        val clean=raw.trim()
+        if(clean.isNotBlank()){
+            val lo=offset+raw.indexOf(clean)
+            val hi=lo+clean.length
+            val header=clean.indexOfAny(charArrayOf('：',':')) in 1..11
+            val before=previous.lastOrNull()
+            val breakHere=previous.isNotEmpty()&&(
+                lead.containsMatchIn(clean)||previous.startsWith("【")&&previous.length<26||
+                (header&&previous.length<25)||before in listOf('。','！','？','：','；','”')||
+                (previous.length<14&&before !in listOf('，','、','（','('))||
+                (buffer.length>=195&&before in listOf('，','、')))
+            if(breakHere)end()
+            if(!breakHere&&buffer.isNotEmpty()&&previous.lastOrNull()?.let{it.code<128&&it.isLetter()}==true&&
+                clean.first().code<128&&clean.first().isLetter())buffer.append(' ')
+            val shift=buffer.length-lo
+            for(mark in ink.ranges)if(mark.from<hi&&mark.until>lo){
+                marks+=mark.copy(from=maxOf(lo,mark.from)+shift,until=minOf(hi,mark.until)+shift)
+            }
+            buffer.append(clean)
+            previous=clean
+        }
+        offset+=raw.length+1
+    }
+    end()
+    return initial
 }

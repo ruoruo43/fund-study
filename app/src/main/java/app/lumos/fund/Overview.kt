@@ -75,6 +75,8 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
     val day=vm.coach.day
     val course=vm.subject!!
     val done=stats.today
+    val round=vm.ongoingRound
+    var change by remember{mutableStateOf(false)}
     val complete=done>=goal
     val batch=if(complete)10 else minOf(goal-done,10)
     val mix by produceState<TodaySet?>(null,logs,day,goal,course){
@@ -89,7 +91,9 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
         .background(Brush.linearGradient(bg)).padding(start=19.dp,end=19.dp,bottom=17.dp,top=15.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f)){
-                Text(if(complete)"今日目标已达成" else "今日练习",color=Ink,fontSize=16.sp,lineHeight=22.sp,fontWeight=FontWeight.SemiBold)
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text(if(complete)"今日已达标" else "今日练习",color=Ink,fontSize=16.sp,lineHeight=22.sp,fontWeight=FontWeight.SemiBold)
+                }
                 Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment=Alignment.CenterVertically){
                     Text(done.toString(),color=Pine,fontSize=if(done>=100&&narrow)26.sp else if(done>=100||narrow)34.sp else 41.sp,lineHeight=49.sp,fontWeight=FontWeight.Bold,
@@ -107,6 +111,7 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
         val fresh=mix?.fresh?:0
         val old=batch-fresh
         val summary=when{
+            round!=null->"本组已答 ${round.answered} / ${round.items.size} 题"
             mix==null->"本组 $batch 题"
             old==0->"$fresh 道新题"
             fresh==0->"复习 $old 题"
@@ -117,13 +122,23 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
         Button(onClick=vm::todayPractice,shape=RoundedCornerShape(15.dp),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),
             contentPadding=PaddingValues(horizontal=16.dp,vertical=11.dp),
             colors=ButtonDefaults.buttonColors(containerColor=Color(0xff4753e8),contentColor=Color.White)){
-            Text(if(complete)"继续加练" else "开始学习",fontSize=17.sp,lineHeight=24.sp,fontWeight=FontWeight.Bold)
+            Text(if(round!=null)"继续练习" else if(complete)"继续加练" else "开始学习",fontSize=17.sp,lineHeight=24.sp,fontWeight=FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
             if(!narrow)Text(summary,Modifier.weight(1f),color=Color(0xffeff1ff),fontSize=13.sp,lineHeight=19.sp,textAlign=TextAlign.End)
             Spacer(Modifier.width(7.dp))
             Icon(StudyIcons.arrowRight,null,Modifier.size(21.dp))
         }
+        if(round!=null){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Hint("从第 ${round.next+1} 题接着做",Modifier.weight(1f),Ink)
+                TextButton({change=true},contentPadding=PaddingValues(horizontal=3.dp)){Text("换一组",fontSize=14.sp)}
+            }
+        }
     }
+    if(change)AlertDialog(onDismissRequest={change=false},title={Heading("换一组练习？",20)},
+        text={Text("当前这组未答完的题序将被替换。已答题目、错题和今天的统计会保留。")},
+        confirmButton={TextButton({change=false;vm.newDaily()}){Text("换一组")}},
+        dismissButton={TextButton({change=false}){Text("继续原组")}})
 }
 
 @Composable private fun DailyTools(vm:StudyModel){
@@ -159,7 +174,7 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
     Column{
         Subhead("接着学","全部笔记"){vm.push(Screen.Notes)}
         if(exam!=null)StudyLine("继续限时模拟","已选 ${exam.picks.size} / ${exam.ids.size} 题，计时中",StudyIcons.timer,Amber,cream){vm.examPage(exam.pos)}
-        if(vm.lastTitle.isNotBlank())StudyLine(vm.lastTitle,"继续练习 · 第 "+vm.lastNumber+" 题",StudyIcons.clipboardCheck,Pine,Mist){vm.resume()}
+        if(vm.lastTitle.isNotBlank()&&!(vm.lastTitle=="今日练习"&&vm.ongoingRound!=null))StudyLine(vm.lastTitle,"继续练习 · 第 "+vm.lastNumber+" 题",StudyIcons.clipboardCheck,Pine,Mist){vm.resume()}
         if(due>0)StudyLine("到期复习","有 $due 道题需要巩固",StudyIcons.review,Coral,Peach){vm.exerciseDue()}
         if(cards>0)StudyLine("回忆自测","有 $cards 个考点等待回忆",StudyIcons.cards,Plum,lilac){vm.recallBatch()}
         if(exam==null&&due==0&&vm.lastTitle.isBlank()){

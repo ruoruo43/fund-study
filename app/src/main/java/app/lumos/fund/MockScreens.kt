@@ -307,7 +307,7 @@ private fun dateLabel(time:Long)=Instant.ofEpochMilli(time).atZone(ZoneId.system
             Spacer(Modifier.height(7.dp))
             SelectionContainer{Text(item.evidence,fontSize=16.sp,color=Ink,lineHeight=25.sp)}
             val topic=vm.subject?.topicById?.get(ref.id)
-            if(topic!=null)TextButton({vm.read(topic)}){Text("查看讲义原版")}
+            if(topic!=null)TextButton({vm.read(topic)}){Text("查看对应讲义")}
             else Outline.referenceNote(ref.objective,vm.mocks.run?.plan?.year?:2026)?.let{SourceLink("核对官方文件",it.url)}
         }
         TextButton(onClick={vm.discuss(question,pick)}){Icon(StudyIcons.spark,null,Modifier.size(17.dp));Spacer(Modifier.width(6.dp));Text("问 AI · 核对本题")}

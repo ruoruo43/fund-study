@@ -67,8 +67,10 @@ private fun titleOf(book:Book):String=when {
     val data=vm.subject!!
     var word by rememberSaveable{mutableStateOf("")}
     val results=topicSearch(vm,word)
-    val visible=remember(results,vm.book,word,data){
-        data.topics.filter{(vm.book.isEmpty()||it.doc==vm.book)&&(word.isBlank()||results?.contains(it.id)==true)}
+    val marked=vm.book=="@pinned"
+    val bookmarks=vm.pinnedTopics
+    val visible=remember(results,vm.book,word,data,bookmarks){
+        data.topics.filter{(if(marked)it.id in bookmarks else vm.book.isEmpty()||it.doc==vm.book)&&(word.isBlank()||results?.contains(it.id)==true)}
     }
     val narrow=compactStudyWidth()
     val filter=data.books.firstOrNull{it.id==vm.book}
@@ -97,7 +99,8 @@ private fun titleOf(book:Book):String=when {
                 if(word.isEmpty())item{
                     LazyRow(Modifier.fillMaxWidth().selectableGroup(),state=shelf,
                         contentPadding=PaddingValues(horizontal=19.dp),horizontalArrangement=Arrangement.spacedBy(11.dp)){
-                        item{BookCover("全部资料",data.topics.size,0,filter==null){vm.book=""}}
+                        item{BookCover("全部资料",data.topics.size,0,filter==null&&!marked){vm.book=""}}
+                        if(bookmarks.isNotEmpty()||marked)item{BookCover("我的重点",bookmarks.size,3,marked){vm.book=if(marked)"" else "@pinned"}}
                         itemsIndexed(data.books,key={_,book->book.id}){i,book->
                             BookCover(titleOf(book),book.count,i+1,filter==book){
                                 vm.book=if(book==filter)"" else book.id
@@ -114,14 +117,17 @@ private fun titleOf(book:Book):String=when {
                 }
                 item{
                     Row(Modifier.fillMaxWidth().padding(horizontal=20.dp).heightIn(min=46.dp),verticalAlignment=Alignment.CenterVertically){
-                        Text(filter?.title?:if(word.isEmpty())"全部考点" else "搜索结果",Modifier.weight(1f),
+                        Text(if(marked)"我的重点" else filter?.title?:if(word.isEmpty())"全部考点" else "搜索结果",Modifier.weight(1f),
                             color=Ink,fontSize=17.sp,lineHeight=25.sp,fontWeight=FontWeight.Bold)
-                        if(filter!=null)TextButton(onClick={vm.book="";scope.launch{shelf.scrollToItem(0)}},contentPadding=PaddingValues(2.dp)){Text("全部资料",fontSize=14.sp)}
+                        if(filter!=null||marked)TextButton(onClick={vm.book="";scope.launch{shelf.scrollToItem(0)}},contentPadding=PaddingValues(2.dp)){Text("全部资料",fontSize=14.sp)}
                         else Hint("${visible.size} 条")
                     }
                 }
                 if(results==null&&word.isNotBlank())item{LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal=19.dp))}
-                else if(visible.isEmpty())item{Placeholder("没有匹配的考点","可以缩短关键词，或切换到全部资料。")}
+                else if(visible.isEmpty())item{
+                    if(marked&&word.isEmpty())Placeholder("还没有标记重点","阅读时点标题旁的书签，把不熟的考点收在这里。")
+                    else Placeholder("没有匹配的考点","可以缩短关键词，或切换到全部资料。")
+                }
                 items(visible,key={it.id}){t->Box(Modifier.padding(horizontal=19.dp)){TopicItem(vm,t,visible)}}
             }
         }
@@ -130,7 +136,7 @@ private fun titleOf(book:Book):String=when {
 @Composable private fun TopicItem(vm:StudyModel,t:Topic,visible:List<Topic>){
     val book=vm.subject!!.books.first{it.id==t.doc}
     val due=vm.coach.memory[t.id]?.second?.let{it<=vm.coach.day}==true
-    val label=when{due->"待复习";t.id in vm.coach.notes->"有笔记";else->""}
+    val label=when{due->"待复习";t.id in vm.pinnedTopics->"重点";t.id in vm.coach.notes->"有笔记";else->""}
     Column{
         Row(Modifier.fillMaxWidth().clip(controlShape).clickable{vm.read(t,visible)}.padding(vertical=14.dp),
             verticalAlignment=Alignment.CenterVertically){
@@ -153,8 +159,7 @@ private fun titleOf(book:Book):String=when {
     val t=item.topic
     val list=vm.activeLessonList
     val idx=list.indexOf(t)
-    val title=vm.subject!!.books.first{it.id==t.doc}.title
-    var image by rememberSaveable(vm.preferText){mutableStateOf(!vm.preferText)}
+    val title=Course.label(vm.course)+" · "+titleOf(vm.subject!!.books.first{it.id==t.doc})
     var options by remember{mutableStateOf(false)}
     if(options)ReadingOptions(vm){options=false}
     var ownWords by remember(t.id,vm.recall){mutableStateOf("")}
@@ -171,13 +176,43 @@ private fun titleOf(book:Book):String=when {
             TextButton(onClick={vm.recall=!vm.recall;vm.resetChat()}){Text(if(vm.recall)"阅读" else "自测")}
         }
         Track((idx+1f)/list.size.coerceAtLeast(1),height=4)
-        key(t.id,vm.recall){LazyColumn(modifier=Modifier.weight(1f),contentPadding=PaddingValues(20.dp,20.dp,20.dp,26.dp),
+        key(t.id,vm.recall){
+            val last=remember(t.id){if(vm.recall)0L else vm.progress.readingPosition(t.id)}
+            val state=rememberLazyListState((last ushr 32).toInt().coerceIn(0,item.sections.size+2),last.toInt().coerceIn(0,100000))
+            if(!vm.recall){
+                DisposableEffect(t.id,state){onDispose{
+                    if(state.layoutInfo.totalItemsCount>0)vm.progress.keepReadingPosition(t.id,state.firstVisibleItemIndex,state.firstVisibleItemScrollOffset)
+                }}
+                LaunchedEffect(t.id,state){
+                    snapshotFlow{state.isScrollInProgress}.collect{moving->
+                        if(!moving&&state.layoutInfo.totalItemsCount>0)
+                            vm.progress.keepReadingPosition(t.id,state.firstVisibleItemIndex,state.firstVisibleItemScrollOffset)
+                    }
+                }
+            }
+            LazyColumn(state=state,modifier=Modifier.weight(1f),contentPadding=PaddingValues(19.dp,13.dp,19.dp,28.dp),
             verticalArrangement=Arrangement.spacedBy(13.dp)) {
             item{
                 Column(Modifier.fillMaxWidth()) {
                     val path=listOf(t.chapter,t.section,t.hint).filter{it.isNotBlank()&&it!=t.title}.distinct().joinToString(" › ")
                     if(path.isNotEmpty())Hint(path,Modifier.padding(bottom=7.dp),Pine)
-                    Heading(t.title,24)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Column(Modifier.weight(1f).padding(end=7.dp)){
+                            val expanded=t.title.replace('（','(').replace('）',')')
+                            val base=expanded.substringBefore('(').trim()
+                            val extra=expanded.substringAfter('(',"").removeSuffix(")").trim()
+                            if(expanded.count{it=='('}==1&&expanded.endsWith(")")&&base.length>=3&&extra.length>=6){
+                                Heading(base,24);Hint(extra,Modifier.padding(top=4.dp))
+                            }else Heading(t.title,23)
+                        }
+                        val saved=t.id in vm.pinnedTopics
+                        IconButton(onClick={vm.pinTopic(t.id)},modifier=Modifier.size(48.dp)){
+                            Box(Modifier.size(37.dp).background(if(saved)cream else Wash,CircleShape),contentAlignment=Alignment.Center){
+                                Icon(StudyIcons.bookmark,if(saved)"取消重点" else "标为重点",Modifier.size(20.dp),tint=if(saved)Amber else Muted)
+                            }
+                        }
+                    }
+                    if(!vm.recall||shown)HorizontalDivider(Modifier.padding(top=10.dp),color=Line)
                     if(vm.recall&&!shown){
                         Spacer(Modifier.height(18.dp))
                         Hint("先回忆答案，再与讲义对照。")
@@ -187,14 +222,6 @@ private fun titleOf(book:Book):String=when {
                         Hint("草稿仅用于本次对照，不会发送给 AI。",Modifier.padding(top=6.dp))
                         Spacer(Modifier.height(15.dp))
                         Primary("揭晓内容",{shown=true})
-                    }else{
-                        Spacer(Modifier.height(13.dp))
-                        Row(verticalAlignment=Alignment.CenterVertically){
-                            Box(Modifier.width(175.dp)){ChipRail(listOf("文字","原版"),if(image)1 else 0){image=it==1}}
-                            Spacer(Modifier.weight(1f))
-                            if(image)Hint("点图放大")
-                        }
-                        if(!image)Hint("数字和公式请核对原版。",Modifier.padding(top=5.dp))
                     }
                 }
             }
@@ -210,11 +237,7 @@ private fun titleOf(book:Book):String=when {
                         }){Text("存入本机笔记")}
                     }
                 }
-                if(image)itemsIndexed(item.images){n,part->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(9.dp)){
-                        StudyImage(vm,part,n)
-                    }
-                }else readingBlocks(item,vm.readingSize)
+                readingBlocks(item,vm.readingSize)
                 if(!vm.recall)item{
                     OutlinedButton(onClick={preview=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(14.dp)){
                         Icon(StudyIcons.quiz,null,modifier=Modifier.size(19.dp))

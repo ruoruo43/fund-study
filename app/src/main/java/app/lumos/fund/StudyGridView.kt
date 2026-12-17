@@ -18,9 +18,8 @@ import kotlin.math.roundToInt
 internal fun LazyListScope.readingBlocks(lesson:Lesson,font:Int){
     items(lesson.sections.filter{it.text.isNotBlank()},contentType={if(it.grid==null)"paragraph" else "grid"}){section->
         val table=section.grid
-        if(table==null)Column(Modifier.fillMaxWidth()){
-            SelectionContainer{Text(section.text.trim(),fontSize=font.sp,lineHeight=(font+12).sp,color=Ink)}
-        }else StudyTable(table,font)
+        if(table==null)ReadingParagraph(section,font)
+        else StudyTable(table,font)
     }
 }
 
@@ -59,11 +58,16 @@ internal fun LazyListScope.readingBlocks(lesson:Lesson,font:Int){
     Layout(modifier=modifier,content={
         specs.forEach{cell->
             val highlight=cell.left==0||header&&cell.top==0
-            val background=if(highlight)Mist else SurfaceBase
-            Text(cell.value,modifier=Modifier.background(background).border(.5.dp,Line)
-                .padding(horizontal=9.dp,vertical=10.dp).wrapContentHeight(),
-                color=if(highlight)Pine else Ink,fontWeight=if(highlight)FontWeight.SemiBold else FontWeight.Normal,
-                fontSize=font.sp,lineHeight=(font+8).sp)
+            val background=when(cell.ink.shade){
+                HEADER_GREEN->RightBg
+                HEADER_BLUE->Sky
+                HEADER_ROSE->Peach
+                else->if(highlight)Mist else SurfaceBase
+            }
+            ReadingText(cell.value,cell.ink,font,
+                modifier=Modifier.background(background).border(.5.dp,Line)
+                    .padding(horizontal=9.dp,vertical=10.dp).wrapContentHeight(),
+                base=if(highlight&&cell.ink.shade==0)Pine else Ink,strong=highlight,inGrid=true)
         }
     }){children,constraints->
         val width=constraints.maxWidth

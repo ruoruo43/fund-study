@@ -179,6 +179,7 @@ class Library(private val context: Context) {
     private val subjects=HashMap<Int,SubjectData>(2)
     private val cards=LruCache<String,Question>(48)
     private val lessons=LruCache<String,Lesson>(14)
+    private val inkPages=LruCache<String,InkPage>(3)
     private val indexes=HashMap<Int,StudyIndex>(2)
     private val chapters=HashMap<Int,StudyIndex>(2)
     @Synchronized fun subject(s:Int):SubjectData=subjects.getOrPut(s){loadSubject(s)}
@@ -330,7 +331,7 @@ class Library(private val context: Context) {
     fun trim(){
         banners.evictAll();pictures.evictAll();nearby.evictAll()
         cards.evictAll()
-        lessons.evictAll()
+        lessons.evictAll();inkPages.evictAll()
         synchronized(indexes){indexes.clear()}
         synchronized(chapters){chapters.clear()}
     }
@@ -354,22 +355,37 @@ class Library(private val context: Context) {
             JSONArray(it.getString(3)).strings(), it.getString(4),it.getString(5),it.getString(6),parts("stem"),parts("note"))
     }.single()
 
+    fun sourceText(topic:Topic):String=lessons.get(topic.id)?.text?:
+        query("SELECT content FROM topics WHERE id=?",topic.id){it.getString(0)}.single()
+
+    @Synchronized private fun pageInk(file:String,bounds:JSONArray):InkPage? {
+        inkPages.get(file)?.let{return it}
+        return try{
+            val bitmap=BitmapFactory.decodeFile(safeData(root,file).absolutePath)?:return null
+            try{
+                InkPage.create(bitmap.width,bitmap.height,DoubleArray(4){bounds.getDouble(it)}){y,row->
+                    bitmap.getPixels(row,0,bitmap.width,0,y,bitmap.width,1)
+                }.also{inkPages.put(file,it)}
+            }finally{bitmap.recycle()}
+        }catch(_:Exception){null}
+    }
     fun lesson(topic:Topic):Lesson = lessons.get(topic.id)?:loadLesson(topic).also{lessons.put(topic.id,it)}
     private fun loadLesson(topic: Topic): Lesson {
         val (content,refs)=query("SELECT content,refs FROM topics WHERE id=?",topic.id) {
             it.getString(0) to JSONArray(it.getString(1))
         }.single()
         val byPage=(0 until refs.length()).map { refs.getJSONArray(it) }.groupBy { it.getString(0) }
-        val tables=mutableListOf<org.json.JSONObject>()
+        val entries=mutableListOf<PrintedBlock>()
         val images=byPage.map { (page,indices) ->
             query("SELECT file,box,blocks FROM pages WHERE id=?",page){ c ->
                 val bounds=JSONArray(c.getString(1))
                 val top=bounds.getDouble(1)
                 val height=bounds.getDouble(3)-top
                 val blocks=JSONArray(c.getString(2))
+                val pageInk=pageInk(c.getString(0),bounds)
                 val boxes=indices.map { ref->
                     val block=blocks.getJSONObject(ref.getInt(1))
-                    if(block.optString("kind")=="table")tables.add(block)
+                    entries.add(printBlock(block,pageInk))
                     block.getJSONArray("box")
                 }
                 val y1=(boxes.minOf { it.getDouble(1) }-top-3)/height
@@ -377,7 +393,7 @@ class Library(private val context: Context) {
                 PagePart(c.getString(0),y1.toFloat().coerceIn(0f,1f),y2.toFloat().coerceIn(0f,1f))
             }.single()
         }
-        return Lesson(topic,content,images,sectionText(content,tables))
+        return Lesson(topic,content,images,applyInk(content,entries).flatMap{it.reflow()})
     }
     fun close() { db?.close() }
 }

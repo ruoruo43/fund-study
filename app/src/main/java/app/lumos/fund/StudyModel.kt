@@ -37,7 +37,6 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     var lastPositions by mutableStateOf<Map<String,Int>>(emptyMap());private set
     var themeMode by mutableIntStateOf(progress.preference("theme").coerceIn(0,2));private set
     var readingSize by mutableIntStateOf(progress.preference("scale",17).coerceIn(15,23));private set
-    var preferText by mutableStateOf(progress.preference("text",1)==1);private set
     var showExam by mutableStateOf(false)
     var showWeak by mutableStateOf(false)
     fun openWeak(){if(busy)return;showWeak=true;push(Screen.Plan)}
@@ -45,7 +44,6 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     private val trail=java.util.ArrayDeque<Session>()
     fun setTheme(mode:Int){themeMode=mode;progress.preferenceSet("theme",mode)}
     fun setReading(value:Int){readingSize=value.coerceIn(15,23);progress.preferenceSet("scale",readingSize)}
-    fun setTextMode(text:Boolean){preferText=text;progress.preferenceSet("text",if(text)1 else 0)}
     fun lastPos(id:String)=lastPositions[id]?:1
     fun releaseImages(){preload?.cancel();viewModelScope.launch(Dispatchers.IO){library.trim()}}
     var stats by mutableStateOf(Stats());private set
@@ -60,6 +58,16 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     var lastTitle by mutableStateOf("");private set
     var lastNumber by mutableIntStateOf(0);private set
     var lastLesson by mutableStateOf<Topic?>(null);private set
+    private var todayRound by mutableStateOf<DayRound?>(null)
+    internal val ongoingRound get()=todayRound?.takeIf{it.day==coach.day&&it.open}
+    var pinnedTopics by mutableStateOf<Set<String>>(emptySet());private set
+    fun pinTopic(id:String){
+        if(subject?.topicById?.containsKey(id)!=true)return
+        val add=id !in pinnedTopics
+        pinnedTopics=if(add)pinnedTopics+id else pinnedTopics-id
+        progress.saveTopics(course,pinnedTopics)
+        alert=if(add)"已加入我的重点" else "已取消重点标记"
+    }
     var api by mutableStateOf(vault.config());private set
     var chatOpen by mutableStateOf(false)
     var chat by mutableStateOf(listOf<Turn>());private set
@@ -113,6 +121,8 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         lastNumber=state.marker?.position?:0
         lastPositions=state.last
         lastLesson=progress.page(s)?.let(data.topicById::get)
+        pinnedTopics=progress.savedTopics(s).intersect(data.topicById.keys)
+        todayRound=state.round
         session=null;lesson=null;book="";earlier=false;trail.clear()
         examQuestion=null;activeLessonList=emptyList();showExam=false;showWeak=false
         reviewType=Review.Mistakes
@@ -227,9 +237,19 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     fun todayPractice(){
         if(busy)return
         syncDate()
+        if(subject==null)return
+        val round=ongoingRound
+        if(round!=null){
+            perform{openQuestion("今日练习",round.items,round.next,round.picks,dailyDate=round.day)}
+        }else newDaily()
+    }
+    fun newDaily(){
+        if(busy)return
+        syncDate()
         val data=subject?:return
         val batch=todaySet(data.eligible,records,coach.day,coach.goal,stats.today)
-        practice("今日练习",batch.spots)
+        val date=coach.day
+        if(batch.spots.isNotEmpty())perform{openQuestion("今日练习",batch.spots,0,dailyDate=date)}
     }
     fun resume(){
         val data=subject?:return
@@ -237,21 +257,23 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         perform {
             val b=withContext(Dispatchers.IO){progress.restore(data)}
                 ?:throw UserError("练习已变更，请从题库重新选题")
-            openQuestion(b.title,b.slots,b.pos,b.attempts,false,b.paperId)
+            val date=todayRound?.takeIf{r->b.title=="今日练习"&&r.day==coach.day&&r.items.map{it.qid}==b.slots.map{it.qid}}?.day
+            openQuestion(b.title,b.slots,b.pos,b.attempts,false,b.paperId,dailyDate=date)
         }
     }
     private fun checkpoint(next:Session){
         session=next
+        next.dailyRound()?.let{todayRound=it}
         lastTitle=next.title
         lastNumber=next.pos+1
         next.paperId?.let{pid->if(lastPositions[pid]!=next.spot.number)lastPositions=lastPositions+(pid to next.spot.number)}
     }
     private suspend fun openQuestion(title:String,rows:List<Spot>,index:Int,
-                                    picks:Map<Int,String> = emptyMap(),replace:Boolean=true,paperId:String?=null,restart:Boolean=false){
+                                    picks:Map<Int,String> = emptyMap(),replace:Boolean=true,paperId:String?=null,restart:Boolean=false,dailyDate:Long?=null){
         val item=withContext(Dispatchers.IO){
             val q=library.question(rows[index])
             val picked=picks[index]
-            val v=Session(title,rows,index,q,picked?.takeIf(String::isNotEmpty),picked!=null,picks,paperId)
+            val v=Session(title,rows,index,q,picked?.takeIf(String::isNotEmpty),picked!=null,picks,paperId,dailyDate)
             progress.save(course,v,replace=replace,restart=restart)
             v
         }
@@ -269,7 +291,7 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         if(pos !in current.slots.indices||pos==current.pos)return
         val cached=library.peek(current.slots[pos])
         if(cached==null){
-            perform {openQuestion(current.title,current.slots,pos,current.attempts,false,current.paperId)}
+            perform {openQuestion(current.title,current.slots,pos,current.attempts,false,current.paperId,dailyDate=current.dailyDate)}
             return
         }
         val choice=current.attempts[pos]
@@ -299,6 +321,7 @@ class StudyModel(app:Application):AndroidViewModel(app) {
             withFeedback(original,next,{session=it}){
                 withContext(Dispatchers.IO){progress.save(course,next,selection=true,record=rec,today=nextStats.today)}
             }
+            next.dailyRound()?.let{todayRound=it}
             logMap[q.qid]=rec;stats=nextStats
             coach.updateToday(stats.today)
         }
