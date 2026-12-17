@@ -69,7 +69,8 @@ object Policy {
 }
 
 data class Message(val mine:Boolean,val text:String)
-data class ContextClip(val id:String,val title:String,val text:String,val images:List<PagePart>,val answered:Boolean)
+data class ContextClip(val id:String,val title:String,val text:String,val images:List<PagePart>,val answered:Boolean,
+    val guided:Boolean=false,val lessonContext:String?=null)
 fun Session.clip():ContextClip {
     val q=question
     val images=if(revealed)q.stemImages+q.noteImages else q.stemImages
@@ -98,7 +99,9 @@ object TutorProtocol {
         val body=JSONObject().put("model",Policy.model(config.model)).put("stream",false)
         val turns=JSONArray()
         fun msg(role:String,content:Any){turns.put(JSONObject().put("role",role).put("content",content))}
-        if(responses)body.put("instructions",instruction).put("store",false) else msg("system",instruction)
+        val rules=if(clip.id.startsWith("mock:"))instruction+"这是一道模型生成的练习。参考答案和解析需要独立核验，存在错误时坦诚指出。" else if(!clip.guided)instruction else if(clip.lessonContext==null)GuidedProtocol.system else
+            GuidedProtocol.system+GuidedProtocol.follow+if(clip.answered)"学生已在课堂中作答。" else "学生还未选择，不要直接公布标准答案。"
+        if(responses)body.put("instructions",rules).put("store",false) else msg("system",rules)
         val citation="【学习材料开始】\n"+clip.text.take(12000)+"\n【学习材料结束】"
         val content=JSONArray().put(JSONObject().put("type",if(responses)"input_text" else "text").put("text",citation))
         if(image!=null){
@@ -107,6 +110,7 @@ object TutorProtocol {
                 else JSONObject().put("type","image_url").put("image_url",JSONObject().put("url",image)))
         }
         msg("user",if(image==null)citation else content)
+        if(clip.guided)clip.lessonContext?.let{msg("assistant",it.take(4000))}
         history.takeLast(8).forEach { msg(if(it.mine)"user" else "assistant",it.text.take(4000)) }
         msg("user",prompt.trim())
         if(!responses&&URI(config.url).host=="api.openai.com")body.put("store",false)

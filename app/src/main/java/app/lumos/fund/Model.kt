@@ -43,8 +43,9 @@ data class Session(val title: String, val slots: List<Spot>, val pos: Int, val q
 data class SubjectData(
     val course: Int, val papers: List<ExamPaper>, val topics: List<Topic>, val books: List<Book>,
     val review: ReviewData, val earlier: ReviewData, val all: List<Spot>,
-    val membership: Map<String, List<String>>, val highCount: Int, val keys: Map<String,String>
+    val membership: Map<String, List<String>>, val highCount: Int, val keys: Map<String,String>, val flags:Map<String,String> = emptyMap(), val inferred:Set<String> = emptySet()
 ) {
+    val eligible=all.filterNot{it.qid in flags}
     val byId:Map<String,Spot> = all.associateBy { it.qid }
     val topicById=topics.associateBy{it.id}
     val byCategory=papers.groupBy { it.category }

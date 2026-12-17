@@ -35,21 +35,26 @@ import kotlin.math.roundToInt
 @Composable fun TutorFab(vm:StudyModel){
     if(vm.screen==Screen.Lesson&&vm.recall)return
     val density=LocalDensity.current
-    var delta by remember {mutableStateOf(Offset.Zero)}
+    var delta by remember{mutableStateOf(Offset.Zero)}
     BoxWithConstraints(Modifier.fillMaxSize()){
-        val x=with(density){(maxWidth-96.dp).toPx().coerceAtLeast(0f)}
-        val y=with(density){(maxHeight-57.dp).toPx().coerceAtLeast(0f)}
+        val x=with(density){(maxWidth-66.dp).toPx().coerceAtLeast(0f)}
+        val y=with(density){(maxHeight-61.dp).toPx().coerceAtLeast(0f)}
         val effective=Offset((x+delta.x).coerceIn(0f,x),(y+delta.y).coerceIn(0f,y))
         Surface(onClick={if(!vm.busy)vm.chatOpen=true},modifier=Modifier
-            .offset {IntOffset(effective.x.roundToInt(),effective.y.roundToInt())}
-            .pointerInput(x,y){detectDragGestures { change,amount->
+            .offset{IntOffset(effective.x.roundToInt(),effective.y.roundToInt())}
+            .size(50.dp).semantics{contentDescription="问 AI"}
+            .pointerInput(x,y){detectDragGestures{change,amount->
                 change.consume()
                 delta=Offset((delta.x+amount.x).coerceIn(-x,0f),(delta.y+amount.y).coerceIn(-y,0f))
-            }},shape=CircleShape,color=if(isNight)Color(0xff254f57)else Deep,shadowElevation=3.dp) {
-            Row(Modifier.height(47.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(StudyIcons.spark,null,Modifier.size(18.dp),tint=Color(0xffffd788))
-                Spacer(Modifier.width(5.dp))
-                Text("问 AI",color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold)
+            }},shape=CircleShape,color=Color.Transparent,shadowElevation=3.dp){
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xff576aff),Color(0xff7538d9)))),
+                contentAlignment=Alignment.Center){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Icon(StudyIcons.spark,null,Modifier.size(15.dp),tint=Color.White)
+                    Spacer(Modifier.width(2.dp))
+                    Text("AI",fontSize=13.sp,lineHeight=17.sp,fontWeight=FontWeight.Bold,color=Color.White,
+                        maxLines=1,softWrap=false)
+                }
             }
         }
     }
@@ -67,7 +72,7 @@ import kotlin.math.roundToInt
     val config=vm.api
     val enabled=config.hasKey&&config.url.isNotEmpty()
     val domain=if(enabled)URI(config.url).host else ""
-    val question=vm.screen==Screen.Question
+    val question=vm.screen in listOf(Screen.Question,Screen.AiPaper,Screen.RetryAi)
     val prompts=when{
         !question->listOf("通俗讲解" to "请用通俗的话讲解这条知识点，并给出一个具体例子。",
             "记忆方法" to "用一个口诀帮我记住关键区别，注明容易混淆的地方。",
@@ -83,16 +88,18 @@ import kotlin.math.roundToInt
         Column(Modifier.fillMaxWidth().fillMaxHeight(.91f).imePadding().padding(horizontal=16.dp)) {
             Box(Modifier.padding(top=9.dp,bottom=6.dp).size(38.dp,4.dp).align(Alignment.CenterHorizontally).background(Line,CircleShape))
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Heading("随题答疑",20)
+                BadgeIcon(StudyIcons.spark,Mist,Pine,31)
+                Spacer(Modifier.width(9.dp));Heading("随题答疑",20)
                 Spacer(Modifier.weight(1f))
-                if(history.isNotEmpty()||vm.sending)TextButton({vm.resetChat();vm.chatOpen=true}){Text("清空对话")}
-                IconButton({vm.chatOpen=false}){Icon(Icons.Default.Close,"收起答疑")}
+                if(history.isNotEmpty()||vm.sending)TextButton(vm::clearDiscussion){Text("清空对话")}
+                Tool(StudyIcons.close,"收起答疑",Muted){vm.chatOpen=false}
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Mist).clickable{contextOpen=true}.padding(12.dp),
+            Spacer(Modifier.height(9.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Wash).clickable{contextOpen=true}.padding(12.dp),
                 verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f)){
                     Text(clip.title,fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=Pine,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    Text(clip.text.compact(68),fontSize=13.sp,lineHeight=19.sp,color=Ink,maxLines=2,overflow=TextOverflow.Ellipsis)
+                    Text(clip.text.compact(68),fontSize=14.sp,lineHeight=21.sp,color=Ink,maxLines=2,overflow=TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(10.dp))
                 Text("预览",color=Pine,fontSize=13.sp)
@@ -100,19 +107,19 @@ import kotlin.math.roundToInt
             LazyColumn(Modifier.weight(1f),state=state,verticalArrangement=Arrangement.spacedBy(14.dp),
                 contentPadding=PaddingValues(top=14.dp,bottom=18.dp)) {
                 if(history.isEmpty()&&!vm.sending) item {
-                    Column(Modifier.padding(4.dp)) {
-                        Text(when{!question->"想怎么理解这个考点？";clip.answered->"想从哪一步开始讲？";else->"先看看解题思路？"},
-                            fontWeight=FontWeight.SemiBold,color=Ink,fontSize=17.sp,lineHeight=24.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Hint("只读取本页学习内容。没有截屏，也不会读取其他应用、个人笔记或历史错题。")
+                    Column(Modifier.padding(horizontal=4.dp,vertical=9.dp)) {
                         if(!enabled){
-                            Spacer(Modifier.height(16.dp))
-                            Text("连接你的 AI 服务",fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-                            Hint("填写兼容接口后即可提问。当前没有发送任何内容。",Modifier.padding(top=5.dp))
-                            Spacer(Modifier.height(10.dp))
-                            OutlinedButton(onClick=vm::openConfig){Text("配置答疑服务")}
-                        }
-                        if(clip.images.isNotEmpty())Hint("本页有配图。默认只发送文字，含图题可手动选择一张图。",Modifier.padding(top=8.dp),Amber)
+                            Heading("连接你的 AI 服务",21)
+                            Spacer(Modifier.height(9.dp))
+                            Text("配置接口和模型后，就能围绕这道题或当前考点继续追问。",fontSize=15.sp,lineHeight=24.sp,color=Muted)
+                            Spacer(Modifier.height(15.dp))
+                            FilledTonalButton(onClick=vm::openConfig,shape=controlShape,modifier=Modifier.heightIn(min=48.dp)){
+                                Text("配置答疑服务",fontSize=15.sp);Spacer(Modifier.width(9.dp));Icon(StudyIcons.arrowRight,null,Modifier.size(17.dp))
+                            }
+                        }else Heading(when{!question->"想怎么理解这个考点？";clip.answered->"想从哪一步开始讲？";else->"需要一点提示吗？"},19)
+                        Spacer(Modifier.height(15.dp))
+                        Hint("点击发送后才会提供当前材料。不会截屏、读取其他应用或附带个人笔记。")
+                        if(clip.images.isNotEmpty())Hint("本次默认只发文字，可以手动附带一张图。",Modifier.padding(top=6.dp))
                     }
                 }
                 items(history){turn->
@@ -147,12 +154,12 @@ import kotlin.math.roundToInt
                     focus.clearFocus()
                     if(vm.sending)vm.stopSend() else if(!enabled)vm.openConfig() else vm.send()
                 },enabled=!enabled||vm.sending||vm.draft.isNotBlank(),modifier=Modifier.size(48.dp)){
-                    Icon(if(vm.sending)Icons.Default.Close else if(!enabled)Icons.Default.Settings else Icons.AutoMirrored.Filled.Send,
+                    Icon(if(vm.sending)StudyIcons.close else if(!enabled)StudyIcons.settings else StudyIcons.send,
                         if(vm.sending)"停止" else if(enabled)"发送问题" else "设置服务")
                 }
             }
             Text(if(enabled)"发送至 "+domain+" · 本页与最近 4 轮 · "+(if(vm.imageIndex<0)"仅文字" else "含 1 张图")+"。AI 回答请核对原文。" else "未连接服务 · 对话只在当前内容中保留",
-                color=Muted,fontSize=11.sp,lineHeight=16.sp,modifier=Modifier.fillMaxWidth().padding(vertical=9.dp))
+                color=Muted,fontSize=12.sp,lineHeight=18.sp,modifier=Modifier.fillMaxWidth().padding(vertical=9.dp))
         }
     }
     if(contextOpen)AlertDialog(onDismissRequest={contextOpen=false},title={Text("本次发送范围")},
@@ -174,8 +181,8 @@ import kotlin.math.roundToInt
 }
 @Composable fun Bubble(value:String,mine:Boolean) {
     Column(Modifier.fillMaxWidth(),horizontalAlignment=if(mine)Alignment.End else Alignment.Start) {
-        if(!mine)Hint("AI 讲解",color=Pine)
-        Box(Modifier.widthIn(max=520.dp).clip(RoundedCornerShape(15.dp)).background(if(mine)Pine else Paper).padding(13.dp)){
+        if(!mine)Hint("AI 讲解",Modifier.padding(bottom=6.dp),Pine)
+        Box(Modifier.widthIn(max=520.dp).clip(RoundedCornerShape(15.dp)).background(if(mine)Pine else Wash).padding(13.dp)){
             SelectionContainer{Text(value,fontSize=16.sp,lineHeight=25.sp,color=if(mine)OnPine else Ink)}
         }
     }

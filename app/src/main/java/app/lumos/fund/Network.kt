@@ -53,7 +53,7 @@ class Network(private val open:(URL)->HttpsURLConnection={it.openConnection() as
             if(cancelled)throw java.io.InterruptedIOException()
             c.instanceFollowRedirects=false
             c.connectTimeout=12000
-            c.readTimeout=if(post!=null)65000 else 35000
+            c.readTimeout=if(post!=null)100000 else 35000
             c.useCaches=false
             c.setRequestProperty("Accept",accept)
             c.setRequestProperty("User-Agent","FundStudy-Android")
@@ -88,6 +88,14 @@ class Network(private val open:(URL)->HttpsURLConnection={it.openConnection() as
         if(token.startsWith("github_pat_")||token.startsWith("ghp_"))throw UserError("GitHub 令牌不能用于答疑")
         val post=TutorProtocol.request(config,clip,history,question,image).toString()
         val raw=read(connection(address,token,"application/json",post),false)
+        return TutorProtocol.reply(raw)
+    }
+    internal fun examRequest(config:ApiConfig,token:String,body:String):String{
+        val address=Policy.endpoint(config.url)
+        require(address==config.url&&body.length<=48000)
+        Policy.credential(token)
+        if(token.startsWith("github_pat_")||token.startsWith("ghp_"))throw UserError("请使用答疑服务的令牌")
+        val raw=read(connection(address,token,"application/json",body),false)
         return TutorProtocol.reply(raw)
     }
     fun latest():Release =

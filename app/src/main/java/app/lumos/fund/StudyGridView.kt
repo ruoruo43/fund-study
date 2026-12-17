@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,7 +18,7 @@ import kotlin.math.roundToInt
 internal fun LazyListScope.readingBlocks(lesson:Lesson,font:Int){
     items(lesson.sections.filter{it.text.isNotBlank()},contentType={if(it.grid==null)"paragraph" else "grid"}){section->
         val table=section.grid
-        if(table==null)WhiteCard{
+        if(table==null)Column(Modifier.fillMaxWidth()){
             SelectionContainer{Text(section.text.trim(),fontSize=font.sp,lineHeight=(font+12).sp,color=Ink)}
         }else StudyTable(table,font)
     }

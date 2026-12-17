@@ -35,58 +35,93 @@ import java.net.URI
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
-@Composable fun SettingsScreen(vm:StudyModel) {
+@Composable fun SettingsScreen(vm:StudyModel){
+    var legal by remember{mutableStateOf(false)}
+    var privacy by remember{mutableStateOf(false)}
+    val context=LocalContext.current
     Column{
         Top("设置",vm::back)
-        LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(15.dp)){
-            item {
-                WhiteCard{
-                    Heading("知屿 · 基金从业",21)
-                    Hint("Android 版 "+BuildConfig.VERSION_NAME,Modifier.padding(top=3.dp))
-                    if(vm.installed){
-                        HorizontalDivider(Modifier.padding(vertical=13.dp),color=Line)
-                        Text("学习资料已就绪",color=Pine,fontWeight=FontWeight.SemiBold)
-                        Hint("5,251 道试题 · 784 条考点")
-                        Hint("分类内保留原始试卷顺序，跨卷学习情况按同题统计。")
+        LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(14.dp)){
+            item{
+                Row(Modifier.fillMaxWidth().clip(cardShape).background(Mist).padding(18.dp),verticalAlignment=Alignment.CenterVertically){
+                    Column(Modifier.weight(1f)){
+                        Heading("知屿 · 基金从业",20)
+                        Hint("Android 版 "+BuildConfig.VERSION_NAME,Modifier.padding(top=4.dp),Pine)
+                        if(vm.installed)Hint("5,251 道试题 · 784 条考点",Modifier.padding(top=10.dp))
                     }
+                    Icon(StudyIcons.graduationCap,null,Modifier.size(41.dp),tint=Pine)
+                }
+            }
+            item{
+                Column{
+                    StudyLine("AI 答疑与带学",if(vm.api.hasKey)URI(vm.api.url).host else "配置服务地址、模型和令牌",
+                        StudyIcons.spark,Plum,lilac){vm.push(Screen.Api)}
+                    HorizontalDivider(color=Line)
+                    StudyLine("应用更新","检查新版本或验证本地安装包",StudyIcons.arrowUpRight){vm.push(Screen.Update)}
                 }
             }
             item{WhiteCard{DisplayControls(vm)}}
+            item{FontControls(vm)}
             item{
-                Group{
-                    EntryRow("AI 答疑",if(vm.api.hasKey)URI(vm.api.url).host else "配置服务地址、模型和令牌",
-                        badge={BadgeIcon(Icons.Default.Star,cream,Amber)}){vm.push(Screen.Api)}
-                    DividerLine()
-                    EntryRow("应用更新","免登录检查新版本或验证本地安装包",badge={BadgeIcon(Icons.Default.Refresh)}){vm.push(Screen.Update)}
-                }
-            }
-            item {
-                WhiteCard {
-                    Heading("数据与隐私",17)
-                    Spacer(Modifier.height(10.dp))
-                    Text("学习记录、收藏和笔记留在本机。应用不会自动登录希赛，不会向原站交卷。卸载或清除数据将移除本机记录。",fontSize=15.sp,lineHeight=24.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text("问 AI 时只在你点击发送后联系指定服务。试题和讲义仅供私人学习，请使用你有权提供的内容并选择可信的服务。解析可能有误，过往法规题请核对考试大纲。",fontSize=15.sp,lineHeight=24.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text("仅在你主动检查或下载更新时访问 GitHub。应用内悬浮按钮不需要悬浮窗、录屏或无障碍权限。",fontSize=15.sp,lineHeight=24.sp)
-                }
-            }
-            item {
-                WhiteCard{
-                    Heading("使用的开源组件",16)
-                    Hint("AndroidX · Jetpack Compose · Material 3 · Kotlin · kotlinx.coroutines")
-                    Hint("Apache License 2.0 · Google、Android Open Source Project、JetBrains 及贡献者")
-                    var license by remember{mutableStateOf(false)}
-                    val c=LocalContext.current
-                    TextButton(onClick={license=true}){Text("查看许可")}
-                    if(license)AlertDialog(onDismissRequest={license=false},title={Text("Apache License 2.0")},text={
-                        val t=remember{ c.resources.openRawResource(R.raw.apache_license).bufferedReader().use{it.readText()} }
-                        Text(t,fontSize=13.sp,modifier=Modifier.verticalScroll(rememberScrollState()))
-                    },confirmButton={TextButton({license=false}){Text("关闭")}})
+                Column{
+                    StudyLine("数据与隐私","学习记录、AI 发送范围与应用权限",StudyIcons.fileText,Ocean,Sky){privacy=true}
+                    HorizontalDivider(color=Line)
+                    StudyLine("使用的开源组件","AndroidX、Lucide、OpenMAIC 与字体许可",StudyIcons.libraryBig){legal=true}
                 }
             }
         }
     }
+    if(privacy)AlertDialog(onDismissRequest={privacy=false},title={Heading("数据与隐私")},
+        text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(13.dp)){
+            Text("练习记录、收藏、笔记和带学进度保存在本机。卸载或清除数据会移除资料和进度。")
+            Text("开始带学或主动提问后才会将相应讲义、问题和本次对话发往所选服务。不会截屏，也不会读取其他应用。你可以在发送之前预览材料。")
+            Text("学习资料只供本人使用。请仅向有权处理这些内容的服务发送材料。AI 可能出错，数字、公式和法规请核对资料原文与现行考纲。")
+            Text("检查版本与下载时才访问 GitHub，不需要更新令牌。安装须经 Android 确认。")
+        }},confirmButton={TextButton({privacy=false}){Text("知道了")}})
+    if(legal)AlertDialog(onDismissRequest={legal=false},title={Heading("开源许可")},
+        text={Column(Modifier.verticalScroll(rememberScrollState())){
+            val licenses=remember{
+                listOf(R.raw.lucide_license,R.raw.apache_license,R.raw.openmaic_license,R.raw.wenkai_license,R.raw.tinos_license).map{id->
+                    context.resources.openRawResource(id).bufferedReader().use{it.readText()}
+                }
+            }
+            Text("Lucide Icons",fontWeight=FontWeight.Bold)
+            Text(licenses[0],fontSize=13.sp,lineHeight=20.sp)
+            Spacer(Modifier.height(16.dp))
+            Text("AndroidX · Jetpack Compose · Material 3 · Kotlin · kotlinx.coroutines",fontWeight=FontWeight.Bold)
+            Text(licenses[1],fontSize=13.sp,lineHeight=20.sp)
+            Spacer(Modifier.height(16.dp))
+            Text("OpenMAIC",fontWeight=FontWeight.Bold)
+            Text(licenses[2],fontSize=13.sp,lineHeight=20.sp)
+            for(n in 3..4){Spacer(Modifier.height(16.dp));Text(if(n==3)"霞鹜文楷屏幕阅读版" else "Tinos",fontWeight=FontWeight.Bold);Text(licenses[n],fontSize=13.sp,lineHeight=20.sp)}
+        }},confirmButton={TextButton({legal=false}){Text("关闭")}})
+}
+
+@Composable private fun FontControls(vm:StudyModel){
+    val holder=vm.fonts
+    val pack=holder.pack
+    var ask by remember{mutableStateOf(false)}
+    var remove by remember{mutableStateOf(false)}
+    val choose=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)holder.importRoman(uri)}
+    WhiteCard{
+        Heading("学习字体",18)
+        Spacer(Modifier.height(10.dp))
+        Text("中文 · 霞鹜文楷",fontSize=17.sp)
+        Hint("字母和数字 · "+(pack?.source?:if(holder.busy)"正在识别" else "系统默认"),Modifier.padding(top=4.dp))
+        Box(Modifier.fillMaxWidth().padding(top=12.dp).background(Wash,controlShape).padding(13.dp)){
+            Text("知屿  ABC  123  +  8.6%",fontSize=18.sp,lineHeight=28.sp,color=Ink)
+        }
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            TextButton(onClick={ask=true},enabled=!holder.busy,modifier=Modifier.weight(1f),contentPadding=PaddingValues(1.dp)){Text("导入 Times New Roman")}
+            if(pack?.installed!=true)TextButton(onClick=holder::detect,enabled=!holder.busy,contentPadding=PaddingValues(4.dp)){Text("重新检测")}
+        }
+        if(pack?.installed==true)TextButton(onClick={remove=true},contentPadding=PaddingValues(0.dp)){Text("移除导入的字体",color=Coral)}
+    }
+    if(ask)AlertDialog(onDismissRequest={ask=false},title={Heading("导入正版常规体",19)},text={
+        Text("请选择你有权在此设备使用的 Times New Roman 常规体 TTF 或 OTF 文件，最大 8 MiB。只在本机保存副本。导入后优先使用，不影响原文件和系统设置。")
+    },confirmButton={TextButton({ask=false;choose.launch(arrayOf("*/*"))}){Text("选择字体文件")}},dismissButton={TextButton({ask=false}){Text("取消")}})
+    if(remove)AlertDialog(onDismissRequest={remove=false},title={Heading("移除本机副本？",19)},text={Text("将重新检测手机上的 Times New Roman，没有时使用 Tinos。")},confirmButton={
+        TextButton({remove=false;holder.remove()}){Text("移除")}},dismissButton={TextButton({remove=false}){Text("取消")}})
 }
 
 @Composable fun SecureForm(){
@@ -154,7 +189,7 @@ import androidx.compose.ui.semantics.semantics
         }
     }
     if(confirm.isNotEmpty())AlertDialog(onDismissRequest={confirm=""},title={Text("确认答疑服务")},
-        text={Text("将来点击发送时，问题和所选内容将交给这个地址：\n\n"+confirm+"\n\n请核对域名。保存配置不会发出测试请求。")},
+        text={Text("请核对服务端点\n\n"+confirm+"\n\n主动提问、开讲或确认组卷后，相关文字才会发给该服务。保存配置不会发出测试请求。")},
         confirmButton={TextButton(onClick={val address=confirm;confirm="";vm.saveConfig(address,model,apiKey,persist)}){Text("确认保存")}},
         dismissButton={TextButton({confirm=""}){Text("返回修改")}})
 }
@@ -169,7 +204,7 @@ import androidx.compose.ui.semantics.semantics
                 Heading("知屿 "+BuildConfig.VERSION_NAME,20)
                 Hint(Policy.repository,Modifier.padding(top=5.dp))
                 Spacer(Modifier.height(10.dp))
-                Text("应用更新",fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+                HorizontalDivider(color=Line)
                 Hint("从 GitHub 公开发布页获取程序更新，无需登录。更新会保留手机里的资料和学习记录。",Modifier.padding(top=6.dp,bottom=14.dp))
                 Primary("检查新版本",vm::checkRelease,enabled=!vm.checking)
                 if(vm.checking) {
@@ -205,14 +240,14 @@ import androidx.compose.ui.semantics.semantics
 
 @Composable fun TypeControl(action:()->Unit){
     TextButton(onClick=action,modifier=Modifier.width(48.dp),contentPadding=PaddingValues(0.dp)){
-        Text("Aa",fontWeight=FontWeight.Bold,modifier=Modifier.semantics{contentDescription="字号与外观"})
+        Text("Aa",color=Ink,fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.semantics{contentDescription="字号与外观"})
     }
 }
 
 @Composable fun DisplayControls(vm:StudyModel){
     Text("外观",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
     Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper).padding(4.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wash).padding(4.dp)) {
         listOf("跟随系统","浅色","深色").forEachIndexed { i,label->
             val selected=vm.themeMode==i
             Box(Modifier.weight(1f).heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))

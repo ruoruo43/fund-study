@@ -10,6 +10,13 @@
 | [Kotlin 协程](https://github.com/Kotlin/kotlinx.coroutines) | 实际用于读取数据库、图片解码、取消过期请求和网络任务，界面由 ViewModel 驱动 |
 | [OkHttp MockWebServer](https://github.com/square/okhttp/tree/master/mockwebserver) | 仅测试依赖。以临时测试证书运行本地 HTTPS，两轮模拟消息和下载跳转测试不会访问真实 AI 或发送学习资料 |
 
-Jetchat、AndroidX 和 Now in Android 参考文件对应的 Git blob 标识分别为 333aa8ec97f3a34d7e6291472c5fad2238c4c7fc（Conversation）、7e52cdc0bccb643f93da68d0a72080bf0577b95b（UserInput）、d25310dd79efd714ccf2882e73da4b02274e901b（BottomSheetSamples）和 d33c904e5bc260c78dbbbd9439596e42904899f7（OfflineFirstNewsRepository）。主项目仓库与依赖采用 [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) 等上游许可，依赖的版权与许可随上游组件保留。灯塔与帆船主题插画与私人数据分开管理。
+Jetchat、AndroidX 和 Now in Android 参考文件对应的 Git blob 标识分别为 333aa8ec97f3a34d7e6291472c5fad2238c4c7fc（Conversation）、7e52cdc0bccb643f93da68d0a72080bf0577b95b（UserInput）、d25310dd79efd714ccf2882e73da4b02274e901b（BottomSheetSamples）和 d33c904e5bc260c78dbbbd9439596e42904899f7（OfflineFirstNewsRepository）。主项目仓库与依赖采用 [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) 等上游许可，依赖的版权与许可随上游组件保留。学习计划插画为独立生成的透明素材，与私人数据分开管理。
 
 题库不用网页抓取或 WebView 脚本执行。生产网络传输用系统 HttpsURLConnection，没有第三方模型 SDK、动态代码下载或分析 SDK。为便于复核，Gradle 校验文件锁定各依赖实际工件的 SHA-256，运行时坐标另用 [OSV](https://google.github.io/osv.dev/post-v1-querybatch/) 查询。哈希锁定能发现本次基线之后的文件变化，不能证明软件绝对没有漏洞。
+
+## 1.3.0 的界面素材和参考项目
+
+- 实际复用 [Lucide 官方图标](https://github.com/lucide-icons/lucide/tree/4efd7845f98665cbc764c055fa90f3ac526ffc90/icons) 的一组选定轮廓，转换为 Compose ImageVector。MIT 与 ISC 许可随包提供，见 [图标声明](../app/src/main/res/raw/lucide_license)。没有引入运行时下载器。
+- 中文使用 [LXGW WenKai GB Screen 1.530](https://github.com/lxgw/LxgwWenKai-Screen/releases/tag/v1.530)，常规与加粗西文备用字体来自 [Google Fonts 的 Tinos](https://github.com/google/fonts/tree/main/ofl/tinos)。保留未改字形的原始 TTF 和 [文楷](../app/src/main/res/raw/wenkai_license)、[Tinos](../app/src/main/res/raw/tinos_license) 的 OFL 许可。Tinos 的设计字宽兼容 Times New Roman，详见 [字体说明](https://github.com/google/fonts/blob/main/ofl/tinos/DESCRIPTION.en_us.html)。
+- 主导航与大屏分栏参考 [Now in Android](https://github.com/android/nowinandroid/blob/2982e63cb691ad49cd009aab43dc206fee6699c2/core/designsystem/src/main/kotlin/com/google/samples/apps/nowinandroid/core/designsystem/component/Navigation.kt)。周计划与统计的分栏排布参考 [JetLagged](https://github.com/android/compose-samples/tree/main/JetLagged)。答题进度和反馈体验对照了 [New Quiz](https://github.com/joaomanaia/newquiz)、[Quizzy](https://github.com/cnrture/Quizzy-Compose-Multi-Module) 和 [题匣](https://github.com/Tnmying/Quizcrate)。使用本项目的原生布局与交互。
+- 课堂的已选项反馈和切换课节后丢弃旧回复的逻辑，依据 [OpenMAIC 的反馈筛选](https://github.com/THU-MAIC/OpenMAIC/blob/main/lib/server/pbl-v3/quiz-feedback.ts) 和 [课堂上下文检查](https://github.com/THU-MAIC/OpenMAIC/blob/main/lib/chat/quiz-results-for-store-state.ts) 改写为 Kotlin。[MIT 声明](../app/src/main/res/raw/openmaic_license) 随包提供。学习位置和授课顺序参考了 [DeepTutor 的学习日志](https://github.com/HKUDS/DeepTutor/blob/main/deeptutor/services/learning_journal/store.py) 与 [BloomTutor](https://github.com/Li-Evan/BloomTutor) 的学习流程。没有部署其他项目的服务。

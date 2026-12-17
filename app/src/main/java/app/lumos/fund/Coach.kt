@@ -108,7 +108,7 @@ class Coach(ctx:Context) {
     fun due(data:SubjectData,records:Map<String,Record>):List<Spot> {
         val today=day
         return records.mapNotNull{(qid,r)->
-            if(r.times==0)return@mapNotNull null
+            if(r.times==0||qid in data.flags)return@mapNotNull null
             val whenDue=nextReview(r)
             if(whenDue>today)null else data.byId[qid]?.let{it to whenDue}
         }.sortedBy{it.second}.map{it.first}

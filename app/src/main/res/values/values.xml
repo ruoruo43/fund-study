@@ -1,10 +1,10 @@
 <resources>
     <string name="app_name">知屿 · 基金从业</string>
-    <color name="launch">#104F4D</color>
+    <color name="launch">#4F50E9</color>
     <style name="Theme.Fund" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#F6F7F2</item>
+        <item name="android:windowBackground">#FAFAFE</item>
     </style>
 </resources>

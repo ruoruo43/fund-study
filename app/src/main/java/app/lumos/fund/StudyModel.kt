@@ -9,7 +9,7 @@ import kotlinx.coroutines.*
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class Screen { Home, Bank, Read, Review, PaperList, Question, Lesson, Settings, Api, Update, Finder, Exam, Result, Plan, Notes }
+enum class Screen { Home, Bank, Read, Review, PaperList, Question, Lesson, Settings, Api, Update, Finder, Exam, Result, Plan, Notes, Chapters, Classroom, MockHub, AiPaper, MistakeTopics, RetryAi, Outline }
 enum class Review { Mistakes, Bookmarks, Repeated, High, Intersection, History }
 data class Turn(val question:String, val answer:String)
 data class Summary(val size:Int, val correct:Int, val total:Int)
@@ -21,6 +21,9 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     var recall by mutableStateOf(false)
     var examQuestion by mutableStateOf<Question?>(null);private set
     val vault=Vault(app)
+    internal val fonts=StudyFonts(app,viewModelScope){alert=it}
+    internal val mocks=MockDesk(app,library,vault,viewModelScope)
+    internal val classroom=Classroom(app,library,vault,viewModelScope){alert=it}
     var course by mutableIntStateOf(progress.course());private set
     var subject by mutableStateOf<SubjectData?>(null);private set
     var screen by mutableStateOf(Screen.Home);private set
@@ -117,7 +120,8 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         installed=true
         preload?.cancel()
         preload=viewModelScope.launch(Dispatchers.IO){
-            delay(550)
+            // Leave the first layout and font resolution ahead of the bulk text scan.
+            delay(1800)
             runCatching{ library.warm(s) }
         }
     }
@@ -157,6 +161,9 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         if(busy||loading)return
         if(chatOpen){chatOpen=false;return}
         val from=screen
+        if(from in listOf(Screen.AiPaper,Screen.MockHub,Screen.MistakeTopics)&&mocks.busy)return
+        if(from==Screen.MockHub){mocks.pause();mocks.closePreview()}
+        if(from==Screen.Classroom)classroom.leave()
         if(from==Screen.Question && trail.isNotEmpty()){
             val previous=trail.peekLast() ?: return
             perform {
@@ -167,7 +174,33 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         }
         screen=stack.removeLastOrNull()?:Screen.Home
         if(from==Screen.Api&&askingFromConfig){askingFromConfig=false;chatOpen=true}
-        if(from==Screen.Question||from==Screen.Lesson)resetChat()
+        if(from in listOf(Screen.Question,Screen.Lesson,Screen.AiPaper,Screen.RetryAi))resetChat()
+    }
+    private fun reuseDestination(next:Screen){
+        val index=stack.indexOfLast{it==next}
+        if(index<0)push(next) else{
+            stack.subList(index,stack.size).clear()
+            screen=next
+            resetChat()
+        }
+    }
+    internal fun showMocks(mode:Int=1,focus:FocusStat?=null){
+        if(busy||loading||mocks.generating)return
+        mocks.attach(subject?:return,mode,focus);reuseDestination(Screen.MockHub)
+    }
+    internal fun errorTopics(){
+        if(busy||loading||mocks.generating)return
+        mocks.attach(subject?:return);reuseDestination(Screen.MistakeTopics)
+    }
+    fun chapters(){
+        if(busy||loading)return
+        classroom.attach(subject?:return)
+        push(Screen.Chapters)
+    }
+    internal fun teach(c:Chapter,n:Int){
+        if(busy||loading||c.course!=course||n !in c.units.indices)return
+        classroom.enter(c,n)
+        push(Screen.Classroom)
     }
     fun papers(name:String){if(busy)return;category=name; push(Screen.PaperList)}
     fun review(mode:Review){if(busy)return;reviewType=mode;earlier=false;reviewKey++;home(Screen.Review)}
@@ -187,15 +220,15 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     fun quick(){
         val data=subject?:return
         val prior=records
-        val next=data.all.filter { (prior[it.qid]?.times?:0)==0 }.shuffled().take(10)
-        val add=if(next.size<10)(data.all-next.toSet()).shuffled().take(10-next.size) else emptyList()
+        val next=data.eligible.filter { (prior[it.qid]?.times?:0)==0 }.shuffled().take(10)
+        val add=if(next.size<10)(data.eligible-next.toSet()).shuffled().take(10-next.size) else emptyList()
         practice("随手练 10 题",next+add)
     }
     fun todayPractice(){
         if(busy)return
         syncDate()
         val data=subject?:return
-        val batch=todaySet(data.all,records,coach.day,coach.goal,stats.today)
+        val batch=todaySet(data.eligible,records,coach.day,coach.goal,stats.today)
         practice("今日练习",batch.spots)
     }
     fun resume(){
@@ -234,7 +267,21 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     fun move(pos:Int){
         val current=session?:return
         if(pos !in current.slots.indices||pos==current.pos)return
-        perform {openQuestion(current.title,current.slots,pos,current.attempts,false,current.paperId)}
+        val cached=library.peek(current.slots[pos])
+        if(cached==null){
+            perform {openQuestion(current.title,current.slots,pos,current.attempts,false,current.paperId)}
+            return
+        }
+        val choice=current.attempts[pos]
+        val next=current.copy(pos=pos,question=cached,choice=choice?.takeIf{it.isNotEmpty()},revealed=choice!=null)
+        perform {
+            resetChat()
+            withFeedback(current,next,{session=it}){
+                withContext(Dispatchers.IO){progress.save(course,next)}
+            }
+            checkpoint(next)
+            next.slots.getOrNull(pos+1)?.let{lookahead->viewModelScope.launch(Dispatchers.IO){runCatching{library.question(lookahead)}}}
+        }
     }
     fun answer(key:String){
         val original=session?:return
@@ -305,7 +352,7 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     }
     fun challenge(n:Int){
         if(busy||n !in listOf(10,20,50,100)||coach.exam?.finished==false)return
-        val ids=subject!!.all.shuffled().take(n).map{it.qid}
+        val ids=subject!!.eligible.shuffled().take(n).map{it.qid}
         coach.saveExam(Exam(ids,System.currentTimeMillis()+n*72_000L))
         examPage(0)
     }
@@ -364,10 +411,10 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         perform {
             val data=subject!!
             val excluded=session?.question?.qid
-            val peers=data.byFocus[phrase].orEmpty().filter{it.qid!=excluded}
+            val peers=data.byFocus[phrase].orEmpty().filter{it.qid!=excluded&&it.qid !in data.flags}
             val related=if(peers.isNotEmpty())peers.shuffled().take(10) else withContext(Dispatchers.IO){
                 val ids=library.search(course,phrase)
-                data.all.filter{it.qid in ids&&it.qid!=excluded}.shuffled().take(10)
+                data.eligible.filter{it.qid in ids&&it.qid!=excluded}.shuffled().take(10)
             }
             if(related.isEmpty())throw UserError("暂时没有其他匹配题，可以换个关键词搜索")
             openQuestion("同考点 · "+phrase,related,0)
@@ -381,18 +428,37 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     fun saveConfig(url:String,model:String,key:String,remember:Boolean) {
         perform {
             withContext(Dispatchers.IO){vault.saveApi(url,model,key,remember)}
+            if(classroom.chapter!=null)classroom.clearChat()
             api=vault.config()
             val prompt=if(askingFromConfig)draft else ""
-            resetChat();draft=prompt
+            val before=reviewClip
+            resetChat();draft=prompt;reviewClip=before
             busy=false
             back()
             alert="答疑服务已保存，尚未向服务发送内容"
         }
     }
-    fun clearApi(){vault.forgetApi();api=vault.config();resetChat();alert="已清除服务和令牌"}
+    fun clearApi(){if(classroom.chapter!=null)classroom.clearChat();vault.forgetApi();api=vault.config();resetChat();alert="已清除服务和令牌"}
+    private var reviewClip:ContextClip?=null
+    internal fun discuss(q:AiItem,pick:String?){
+        val id="mock:"+q.ref.objective.key+":"+q.ref.slot+":"+q.item.stem.hashCode()
+        if(reviewClip?.id!=id)resetChat()
+        val text=buildString{
+            appendLine("模拟题为 AI 生成，请独立分析，发现矛盾时明确指出。")
+            appendLine(q.item.stem)
+            q.item.options.forEachIndexed{i,value->appendLine(('A'+i).toString()+". "+value)}
+            appendLine("我的选择 "+(pick?:"未答"))
+            appendLine("参考答案 "+q.item.key)
+            appendLine("AI 解析 "+q.item.why)
+            appendLine("出题依据 "+q.item.evidence)
+        }
+        reviewClip=ContextClip(id,q.ref.objective.label,text,emptyList(),true)
+        chatOpen=true
+    }
     fun currentClip()=when(screen){
         Screen.Lesson->lesson?.clip()
         Screen.Question->session?.clip()
+        Screen.AiPaper,Screen.RetryAi->reviewClip
         else->null
     }
     fun stopSend(){
@@ -403,9 +469,10 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         if(old!=null)viewModelScope.launch(Dispatchers.IO){old.cancel()}
         sending=false;sent=""
     }
+    fun clearDiscussion(){val item=reviewClip;resetChat();reviewClip=item;chatOpen=true}
     fun resetChat(){
         stopSend()
-        chatOpen=false;draft="";chat=emptyList();imageIndex=-1;chatError=""
+        chatOpen=false;draft="";chat=emptyList();imageIndex=-1;chatError="";reviewClip=null
     }
     fun send() {
         val c=currentClip()?:return
@@ -474,6 +541,8 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     }
     override fun onCleared(){
         currentNetwork?.cancel()
+        mocks.close()
+        classroom.close()
         vault.clearTemp()
         progress.close()
         library.close()

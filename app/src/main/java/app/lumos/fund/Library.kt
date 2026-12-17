@@ -183,19 +183,15 @@ class Library(private val context: Context) {
     private val chapters=HashMap<Int,StudyIndex>(2)
     @Synchronized fun subject(s:Int):SubjectData=subjects.getOrPut(s){loadSubject(s)}
 
-    private fun loadSubject(s: Int): SubjectData {
-        require(s in Course.names)
+    private fun catalog(s:Int,papers:List<ExamPaper>):Catalog{
+        val source=File(root,"fund.sqlite")
+        val stamp="2/${BuildConfig.VERSION_CODE}/$s/${source.length()}/${source.lastModified()}"
+        val file=File(context.cacheDir,"course-$s.catalog")
+        val cache=android.util.AtomicFile(file)
+        if(file.length() in 20L..Catalog.maxBytes.toLong()){
+            runCatching{Catalog.decode(cache.readFully(),stamp,papers)}.getOrNull()?.let{return it}
+        }
         val id=s.toString()
-        val papers=query("SELECT id,title,category,received,listed FROM papers WHERE subject=? ORDER BY position",id) {
-            ExamPaper(it.getString(0),it.getString(1),it.getString(2),it.getInt(3),if(it.isNull(4))null else it.getInt(4))
-        }
-        val books=query("SELECT id,title,topics FROM documents WHERE subject=? ORDER BY id",id) {
-            Book(it.getString(0),it.getString(1),it.getInt(2))
-        }
-        val topics=query("SELECT id,title,doc,chapter,section,subsection,start,end FROM topics WHERE subject=? ORDER BY id",id) {
-            val p=it.getInt(6);val end=it.getInt(7)
-            Topic(it.getString(0),it.getString(1),it.getString(2),it.getString(3),it.getString(4),it.getString(5),if(p==end)"第 "+p+" 页" else "第 "+p+"–"+end+" 页")
-        }
         // One compact pass yields both ordered paper slots and the earliest source per question.
         val member=HashMap<String,MutableList<String>>(papers.size)
         val first=HashMap<String,Pair<String,Int>>(3200)
@@ -218,13 +214,46 @@ class Library(private val context: Context) {
             }
         }
         val keys=HashMap<String,String>(first.size)
-        val all=query("""SELECT id,substr(stem,1,125),topic,answer FROM questions NOT INDEXED
+        val flags=hashMapOf<String,String>()
+        val inferred=hashSetOf<String>()
+        val all=query("""SELECT id,substr(stem,1,125),topic,answer,kind,options FROM questions NOT INDEXED
             WHERE subject=?""",id){
             val qid=it.getString(0)
             keys[qid]=it.getString(3)
             val (p,n)=first.getValue(qid)
-            Spot(p,n,qid,it.getString(1).compact(),it.getString(2).substringAfterLast(">").compact(42))
+            val stem=it.getString(1)
+            val problem=issueOf(it.getString(4),stem,repeatChoices(it.getString(5)))
+            if(problem.isNotEmpty())flags[qid]=problem
+            val hint=tagTitle(it.getString(2)).ifBlank{
+                inferred.add(qid)
+                inferredLabel(stem)
+            }
+            Spot(p,n,qid,stem.compact(),hint.compact(70))
         }
+        val fresh=Catalog(all,member,keys,flags,inferred)
+        runCatching{
+            val bytes=fresh.encode(stamp)
+            check(bytes.size<=Catalog.maxBytes)
+            val dest=cache.startWrite()
+            try{dest.write(bytes);cache.finishWrite(dest)}catch(e:Exception){cache.failWrite(dest);throw e}
+        }
+        return fresh
+    }
+
+    private fun loadSubject(s: Int): SubjectData {
+        require(s in Course.names)
+        val id=s.toString()
+        val papers=query("SELECT id,title,category,received,listed FROM papers WHERE subject=? ORDER BY position",id) {
+            ExamPaper(it.getString(0),it.getString(1),it.getString(2),it.getInt(3),if(it.isNull(4))null else it.getInt(4))
+        }
+        val books=query("SELECT id,title,topics FROM documents WHERE subject=? ORDER BY id",id) {
+            Book(it.getString(0),it.getString(1),it.getInt(2))
+        }
+        val topics=query("SELECT id,title,doc,chapter,section,subsection,start,end FROM topics WHERE subject=? ORDER BY id",id) {
+            val p=it.getInt(6);val end=it.getInt(7)
+            Topic(it.getString(0),it.getString(1),it.getString(2),it.getString(3),it.getString(4),it.getString(5),if(p==end)"第 "+p+" 页" else "第 "+p+"–"+end+" 页")
+        }
+        val (all,member,keys,flags,inferred)=catalog(s,papers)
         val high=query("""SELECT paper,number,id,stem,title FROM practice
              WHERE subject=? AND category='高频错题' ORDER BY paper,number""",id) {
             Spot(it.getString(0),it.getInt(1),it.getString(2),it.getString(3).compact(),it.getString(4))
@@ -245,7 +274,7 @@ class Library(private val context: Context) {
             }
             return ReviewData(list,high,chapters)
         }
-        return SubjectData(s,papers,topics,books,review(false),review(true),all,member,papers.filter {it.category=="高频错题"}.sumOf {it.listed ?: 0},keys)
+        return SubjectData(s,papers,topics,books,review(false),review(true),all,member,papers.filter {it.category=="高频错题"}.sumOf {it.listed ?: 0},keys,flags,inferred)
     }
     fun paper(data:SubjectData,id:String):List<Spot> =
         data.membership.getValue(id).mapIndexed { i,qid ->
@@ -276,7 +305,7 @@ class Library(private val context: Context) {
     private val nearby=LruCache<String,Connections>(2)
     internal fun matchPractice(data:SubjectData,t:Lesson):List<Spot>{
         val key="q"+data.course
-        val graph=nearby.get(key)?:Connections(data.all.map{Fragment(it.qid,it.hint,it.short)}).also{nearby.put(key,it)}
+        val graph=nearby.get(key)?:Connections(data.eligible.map{Fragment(it.qid,it.hint,it.short)}).also{nearby.put(key,it)}
         val ids=graph.near(t.topic.title,t.topic.section+" "+t.text)
         return ids.mapNotNull(data.byId::get)
     }
@@ -305,6 +334,7 @@ class Library(private val context: Context) {
         synchronized(indexes){indexes.clear()}
         synchronized(chapters){chapters.clear()}
     }
+    fun peek(spot:Spot)=cards.get(spot.paper+":"+spot.number)?.takeIf{it.qid==spot.qid}
     fun question(spot:Spot):Question {
         val id=spot.paper+":"+spot.number
         cards.get(id)?.let {check(it.qid==spot.qid);return it}
