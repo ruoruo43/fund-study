@@ -1,0 +1,167 @@
+package app.lumos.fund
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+internal data class RecallRun(val cards: List<AtlasCard>, val results: List<Boolean> = emptyList()) {
+    val current get() = cards.getOrNull(results.size)
+    val retry get() = results.indices.filterNot { results[it] }.map { cards[it] }
+    val correct get() = results.count { it }
+}
+
+internal sealed interface AtlasPage {
+    data object Home : AtlasPage
+    data class Chapter(val number: Int) : AtlasPage
+    data class Section(val code: String) : AtlasPage
+    data class Browse(val filter: AtlasFilter) : AtlasPage
+    data object Labs : AtlasPage
+    data class Experiment(val lab: AtlasLab) : AtlasPage
+    data class Cue(val code: String) : AtlasPage
+    data class Round(val run: RecallRun) : AtlasPage
+}
+
+/** UI state is changed on the owning scope. Archive calls run off the UI thread, in order.
+ * No attempt is recorded on navigation, drawing a diagram, revealing an answer or taking a note. */
+internal class AtlasDesk(
+    private val archive: AtlasArchive,
+    private val scope: CoroutineScope,
+    private val alert: (String) -> Unit,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val clock: () -> Long = { LocalDate.now().toEpochDay() }
+) {
+    private val mutex = Mutex()
+    private var snapshot by mutableStateOf(AtlasSnapshot())
+    var ready by mutableStateOf(false); private set
+    var readOnly by mutableStateOf(false); private set
+    var saving by mutableStateOf(false); private set
+    var day by mutableLongStateOf(clock()); private set
+    val preferred get() = snapshot.preferences[PREF_COURSE]?.toIntOrNull()?.takeIf { it in Course.names } ?: 1
+    val reading get() = snapshot.preferences[PREF_READING] == "1"
+    private var stack by mutableStateOf<List<AtlasPage>>(listOf(AtlasPage.Home))
+    val page get() = stack.last()
+    var launchId by mutableLongStateOf(0L); private set
+    fun syncDay() { day = clock() }
+    fun marks(course: Int) = snapshot.records[course].orEmpty()
+    fun mark(card: AtlasCard) = marks(card.goal.course)[card.code] ?: AtlasMark()
+    fun resume(book: AtlasBook) = snapshot.preferences[cursorKey(book.course)]?.let(book.byCode::get)
+
+    init {
+        scope.coroutineContext[Job]?.invokeOnCompletion { archive.close() }
+        reload()
+    }
+
+    fun reload() {
+        ready = false
+        scope.launch {
+            mutex.withLock {
+                try {
+                    snapshot = withContext(io) {
+                        Course.names.keys.forEach(StudyAtlas::book)
+                        archive.read()
+                    }
+                    readOnly = false
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { readOnly = true }
+                finally { ready = true }
+            }
+        }
+    }
+
+    fun reset() {
+        stack = listOf(AtlasPage.Home)
+        launchId++
+    }
+
+    fun go(next: AtlasPage) {
+        val index = stack.indexOf(next)
+        stack = when {
+            index >= 0 -> stack.take(index + 1)
+            stack.size >= 24 -> listOf(AtlasPage.Home) + stack.takeLast(22) + next
+            else -> stack + next
+        }
+    }
+
+    fun back(): Boolean {
+        if (stack.size <= 1) return false
+        stack = stack.dropLast(1)
+        return true
+    }
+
+    fun begin(cards: List<AtlasCard>) {
+        val course = cards.firstOrNull()?.goal?.course ?: return
+        val run = RecallRun(cards.filter { it.goal.course == course }.distinctBy { it.code }.take(5))
+        val base = stack.takeWhile { it !is AtlasPage.Round }
+        stack = base + AtlasPage.Round(run)
+    }
+
+    /** Browsing preferences may update immediately. The independent mark write below is acknowledged first. */
+    private fun prefer(key: String, value: String) {
+        if (!ready || snapshot.preferences[key] == value) return
+        snapshot = snapshot.withPreference(key, value)
+        if (readOnly) return
+        scope.launch {
+            mutex.withLock {
+                try { withContext(io) { archive.prefer(key, value) } }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { alert("本次浏览位置或显示偏好未能保存。") }
+            }
+        }
+    }
+
+    fun choose(course: Int) {
+        if (course !in Course.names || course == preferred) return
+        reset()
+        prefer(PREF_COURSE, course.toString())
+    }
+    fun toggleReading() = prefer(PREF_READING, if (reading) "0" else "1")
+    fun visit(card: AtlasCard) = prefer(cursorKey(card.goal.course), card.code)
+
+    private fun change(card: AtlasCard, next: AtlasMark, saved: () -> Unit) {
+        if (!ready || saving) return
+        if (readOnly) { alert("学习记录暂不可写，请在图解首页重试。"); return }
+        val course = card.goal.course
+        val origin = page
+        saving = true
+        scope.launch {
+            try {
+                mutex.withLock {
+                    withContext(io) { archive.write(course, card.code, next) }
+                    snapshot = snapshot.withMark(course, card.code, next)
+                }
+                if (page === origin) saved()
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { alert("没有保存成功，请检查剩余空间后重试。") }
+            finally { saving = false }
+        }
+    }
+
+    fun pin(card: AtlasCard) = change(card, mark(card).copy(pinned = !mark(card).pinned)) {}
+    fun writeNote(card: AtlasCard, value: String, saved: () -> Unit = {}) {
+        if (value.length <= ATLAS_NOTE_LIMIT) change(card, mark(card).copy(note = value.trim()), saved)
+    }
+
+    fun rate(card: AtlasCard, known: Boolean, saved: () -> Unit = {}) {
+        val round = page as? AtlasPage.Round
+        if (round != null && round.run.current != card) return
+        syncDay()
+        change(card, mark(card).rate(day, known)) {
+            if (round != null) {
+                val updated = round.run.copy(results = round.run.results + known)
+                stack = stack.dropLast(1) + AtlasPage.Round(updated)
+            }
+            saved()
+        }
+    }
+}

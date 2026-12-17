@@ -21,12 +21,12 @@ internal data class AtlasCard(
 ) {
     val code get() = goal.code
     val lab = AtlasLab.entries.firstOrNull { goal.key in it.goals }
-    val reference = Outline.referenceNote(goal, Outline.latest)
+    val reference = Outline.referenceNote(goal, ATLAS_EDITION)
 }
 
 internal data class AtlasMark(
     val level: Int = 0, val lastDay: Long = -1L, val dueDay: Long = -1L,
-    val misses: Int = 0, val pinned: Boolean = false
+    val misses: Int = 0, val pinned: Boolean = false, val note: String = ""
 ) {
     val rated get() = lastDay >= 0L
     fun due(day: Long) = rated && dueDay <= day
@@ -44,6 +44,10 @@ internal data class AtlasMark(
 internal data class AtlasRoute(
     val reviewed: Int, val today: Int, val due: List<AtlasCard>, val batch: List<AtlasCard>
 )
+
+internal enum class AtlasFilter(val label: String) {
+    All("全部"), Due("待回忆"), Pinned("已收藏"), Notes("有笔记"), Required("要求掌握"), Changed("考纲变化")
+}
 
 internal class AtlasBook(
     val course: Int, val chapters: List<AtlasChapter>, val scenes: List<AtlasScene>, val cards: List<AtlasCard>
@@ -66,6 +70,27 @@ internal class AtlasBook(
         if (query.isBlank()) return cards
         val codes = index.match(query)
         return cards.filter { it.code in codes }
+    }
+
+    fun find(filter: AtlasFilter, query: String, marks: Map<String, AtlasMark>, day: Long): List<AtlasCard> {
+        val found = if (query.isBlank() || marks.values.none { it.note.isNotBlank() }) search(query)
+        else {
+            val words = query.trim().split(Regex("\\s+")).distinct()
+            val matches = words.associateWith(index::match)
+            cards.filter { card ->
+                val note = marks[card.code]?.note.orEmpty()
+                words.all { card.code in matches.getValue(it) || note.contains(it, ignoreCase = true) }
+            }
+        }
+        return when (filter) {
+            AtlasFilter.All -> found
+            AtlasFilter.Due -> found.filter { marks[it.code]?.due(day) == true }
+                .sortedBy { marks[it.code]?.dueDay }
+            AtlasFilter.Pinned -> found.filter { marks[it.code]?.pinned == true }
+            AtlasFilter.Notes -> found.filter { marks[it.code]?.note?.isNotBlank() == true }
+            AtlasFilter.Required -> found.filter { it.goal.level == 3 }
+            AtlasFilter.Changed -> found.filter { Outline.isNew(it.goal) || Outline.updated(it.goal) }
+        }
     }
 
     fun route(marks: Map<String, AtlasMark>, day: Long): AtlasRoute {
@@ -98,7 +123,7 @@ internal object StudyAtlas {
             require(fields.size == 2)
             AtlasChapter(index + 1, fields.first(), fields.last())
         }
-        val goals = Outline.all(course, Outline.latest)
+        val goals = Outline.all(course, ATLAS_EDITION)
         val scenes = rows(diagrams).map { fields ->
             require(fields.size in 7..10) { "Invalid diagram: ${fields.first()}" }
             val steps = fields.subList(4, fields.lastIndex).map {
