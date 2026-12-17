@@ -30,7 +30,7 @@ import androidx.compose.ui.text.input.ImeAction
     var word by rememberSaveable { mutableStateOf("") }
     val results=topicSearch(vm,word)
     val visible=remember(results,vm.book,word,data){
-        data.topics.filter { (vm.book.isEmpty()||it.doc==vm.book)&&(word.isBlank()||it.id in results) }
+        data.topics.filter { (vm.book.isEmpty()||it.doc==vm.book)&&(word.isBlank()||results?.contains(it.id)==true) }
     }
     var showBooks by remember{mutableStateOf(false)}
     val filter=data.books.firstOrNull{it.id==vm.book}
@@ -49,7 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
                     Hint(visible.size.toString()+" 条")
                     Icon(Icons.Default.ArrowDropDown,"筛选资料",tint=Pine)
                 }
-                DropdownMenu(showBooks,{showBooks=false},containerColor=Color.White){
+                DropdownMenu(showBooks,{showBooks=false},containerColor=SurfaceBase){
                     DropdownMenuItem(text={Text("全部资料")},onClick={vm.book="";showBooks=false})
                     data.books.forEach { b->
                         DropdownMenuItem(text={Text(b.title+" · "+b.count)},onClick={vm.book=b.id;showBooks=false})
@@ -59,7 +59,8 @@ import androidx.compose.ui.text.input.ImeAction
         }
         key(vm.book,word){
             LazyColumn(contentPadding=PaddingValues(16.dp,0.dp,16.dp,32.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                if(visible.isEmpty())item{Placeholder("没有匹配的考点","可缩短关键词，或切换到全部资料。")}
+                if(results==null&&word.isNotBlank())item{LinearProgressIndicator(Modifier.fillMaxWidth())}
+                else if(visible.isEmpty())item{Placeholder("没有匹配的考点","可缩短关键词，或切换到全部资料。")}
                 items(visible,key={it.id}){t->TopicItem(vm,t,visible)}
             }
         }
@@ -77,11 +78,15 @@ import androidx.compose.ui.text.input.ImeAction
 }
 @Composable fun LessonScreen(vm:StudyModel){
     val item=vm.lesson?:return
+    var preview by remember(item.topic.id){mutableStateOf(false)}
+    if(preview)References(vm,source=item){preview=false}
     val t=item.topic
     val list=vm.activeLessonList
     val idx=list.indexOf(t)
     val title=vm.subject!!.books.first{it.id==t.doc}.title
-    var image by rememberSaveable{mutableStateOf(true)}
+    var image by rememberSaveable(vm.preferText){mutableStateOf(!vm.preferText)}
+    var options by remember{mutableStateOf(false)}
+    if(options)ReadingOptions(vm){options=false}
     var ownWords by remember(t.id,vm.recall){mutableStateOf("")}
     var shown by remember(t.id,vm.recall){mutableStateOf(!vm.recall)}
     val memory=vm.coach.memory[t.id]
@@ -91,6 +96,7 @@ import androidx.compose.ui.text.input.ImeAction
     }
     Column{
         Top(if(vm.recall)"回忆自测" else title,vm::back,(idx+1).toString()+" / "+list.size+"  ·  "+t.pages){
+            TypeControl{options=true}
             NoteAction(vm,t.id)
             TextButton(onClick={vm.recall=!vm.recall;vm.resetChat()}){Text(if(vm.recall)"阅读" else "自测")}
         }
@@ -102,8 +108,8 @@ import androidx.compose.ui.text.input.ImeAction
                     if(path.isNotEmpty())Hint(path,Modifier.padding(bottom=7.dp),Pine)
                     Heading(t.title,22)
                     if(vm.recall&&!shown){
-                        Spacer(Modifier.height(32.dp))
-                        Hint("合上讲义，试着用自己的话复述这个考点。")
+                        Spacer(Modifier.height(18.dp))
+                        Hint("先回忆答案，再与讲义对照。")
                         Spacer(Modifier.height(14.dp))
                         OutlinedTextField(ownWords,{ownWords=it.take(600)},placeholder={Text("写下关键词或推导过程（可选）")},
                             minLines=3,maxLines=6,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(13.dp))
@@ -113,9 +119,9 @@ import androidx.compose.ui.text.input.ImeAction
                     }else{
                         Spacer(Modifier.height(13.dp))
                         Row(verticalAlignment=Alignment.CenterVertically){
-                            FilterChip(selected=image,onClick={image=true},label={Text("原版")})
-                            Spacer(Modifier.width(9.dp))
                             FilterChip(selected=!image,onClick={image=false},label={Text("文字")})
+                            Spacer(Modifier.width(9.dp))
+                            FilterChip(selected=image,onClick={image=true},label={Text("原版")})
                             Spacer(Modifier.weight(1f))
                             if(image)Hint("点图放大")
                         }
@@ -139,24 +145,26 @@ import androidx.compose.ui.text.input.ImeAction
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White).padding(9.dp)){
                         StudyImage(vm,part,n)
                     }
-                }else item {
-                    WhiteCard {SelectionContainer{Text(item.text,fontSize=17.sp,lineHeight=29.sp)}}
-                }
+                }else readingBlocks(item,vm.readingSize)
                 if(!vm.recall)item{
-                    val phrase=t.title.substringBefore('（').substringBefore('(').trim().removeSuffix("的区分")
-                    TextButton(onClick={vm.relatedQuestions(phrase)}){Text("练习相关试题")}
+                    OutlinedButton(onClick={preview=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(14.dp)){
+                        Icon(StudyIcons.quiz,null,modifier=Modifier.size(19.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("练习相关试题")
+                    }
                 }
                 if(t.id in vm.coach.notes)item {MyNote(vm,t.id)}
                 item{
                     val due=memory?.let{java.time.LocalDate.ofEpochDay(it.second)}
-                    Hint(if(due==null)"用自测标记掌握程度，安排下一次复习。" else "下次复习  "+due)
+                    if(due!=null)Hint("下次复习  "+due)
+                    else if(vm.recall)Hint("还不熟的考点今天再练。掌握后会延长复习间隔。")
                 }
             }
         }}
-        Row(Modifier.fillMaxWidth().background(Color.White).padding(start=14.dp,end=if(vm.recall)14.dp else 99.dp,top=10.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+        Row(Modifier.fillMaxWidth().background(SurfaceBase).padding(start=14.dp,end=if(vm.recall)14.dp else 99.dp,top=10.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(9.dp)){
             if(vm.recall&&shown){
-                OutlinedButton(onClick={vm.coach.rate(t.id,false);step(idx+1)},modifier=Modifier.weight(1f)){Text("还不熟")}
-                Button(onClick={vm.coach.rate(t.id,true);step(idx+1)},modifier=Modifier.weight(1f)){Text("已掌握")}
+                OutlinedButton(onClick={vm.coach.rate(t.id,false);step(idx+1)},modifier=Modifier.weight(1f)){Text("还不熟 · 今天")}
+                Button(onClick={vm.coach.rate(t.id,true);step(idx+1)},modifier=Modifier.weight(1f)){Text("已掌握 · "+reviewDelay(((memory?.first?:0)+1).coerceAtMost(5))+" 天后")}
             }else{
                 OutlinedButton(onClick={step(idx-1)},enabled=idx>0,modifier=Modifier.weight(1f)){Text("上一个")}
                 Button(onClick={step(idx+1)},modifier=Modifier.weight(1f)){Text(if(idx==list.lastIndex)"完成" else "下一个")}
@@ -167,36 +175,46 @@ import androidx.compose.ui.text.input.ImeAction
         text={Text(if(vm.recall)"你的自测结果已纳入本机复习计划。" else "已保留最后阅读的位置。")},
         confirmButton={TextButton({vm.back()}){Text("返回")}},dismissButton={TextButton({done=false;step(0)}){Text("再看一次")}})
 }
-@Composable private fun topicSearch(vm:StudyModel,word:String):Set<String>{
-    val ids by produceState<Set<String>>(emptySet(),vm.course,word){
-        if(word.isBlank())value=emptySet() else {delay(180);value=withContext(Dispatchers.IO){vm.library.findTopics(vm.course,word.trim())}}
-    }
+@Composable private fun topicSearch(vm:StudyModel,word:String):Set<String>?{
+    val subject=vm.course
+    val ids by key(subject,word){produceState<Set<String>?>(null,subject,word){
+        if(word.isBlank())value=emptySet() else {
+            delay(75)
+            value=withContext(Dispatchers.IO){vm.library.findTopics(subject,word)}
+        }
+    }}
     return ids
 }
+
 @Composable fun FinderScreen(vm:StudyModel){
     var word by rememberSaveable {mutableStateOf("")}
     val data=vm.subject!!
-    val ids by produceState<Set<String>>(emptySet(),word,data){
-        if(word.isBlank())value=emptySet()
-        else {delay(200);value=withContext(Dispatchers.IO){vm.library.search(data.course,word.trim())}}
-    }
-    val tids=topicSearch(vm,word)
-    val topics=remember(tids){data.topics.filter {it.id in tids}}
-    val questions=remember(ids){data.all.filter {it.qid in ids}}
+    var error by remember(word){ mutableStateOf(false) }
+    val results by key(word,data.course){produceState<ResultSet?>(null,word,data.course) {
+        if(word.isNotBlank())try {
+            if(word.length<=1)delay(80) else delay(32)
+            value=withContext(Dispatchers.IO){vm.library.results(data,word)}
+        }catch(e:CancellationException){throw e}
+        catch(_:Exception){error=true}
+    }}
+    val topics=results?.lessons.orEmpty()
+    val questions=results?.queries.orEmpty()
     var selected by rememberSaveable{mutableIntStateOf(0)}
     Column{
         Top("搜索",vm::back,Course.names.getValue(vm.course))
         Column(Modifier.padding(horizontal=16.dp)){
-            SearchBox(word,"输入题干、选项、解析或知识点"){word=it}
+            SearchBox(word,"搜题或考点，空格分隔关键词"){word=it}
             Spacer(Modifier.height(10.dp))
-            if(word.isNotBlank())ChipRail(listOf("试题 "+questions.size,"考点 "+topics.size),selected){selected=it}
-            else {
-                Subhead("从常用关键词开始")
+            if(word.isNotBlank() && results!=null)ChipRail(listOf("试题 "+questions.size,"考点 "+topics.size),selected){selected=it}
+            else if(word.isNotBlank()){
+                if(error)Hint("未能完成检索，请重新输入关键词。",color=Coral) else LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                Subhead("常用关键词")
                 val words=if(vm.course==1)listOf("基金概述","申购","合规管理","信息披露") else listOf("估值","募集","投资退出","DPI","内部收益率")
                 ChipRail(words,-1){word=words[it]}
             }
         }
-        if(word.isNotBlank())key(word,selected){
+        if(word.isNotBlank()&&results!=null)key(word,selected){
             LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(10.dp)){
                 if(selected==0) {
                     if(questions.isNotEmpty())item{Primary("练习匹配的 "+questions.size+" 道题",{vm.practice("搜题练习",questions)})}
@@ -243,72 +261,109 @@ import androidx.compose.ui.text.input.ImeAction
         Review.History->current.history.map{it.spot}
     }}
     val history=current.history
-    var summary by rememberSaveable {mutableStateOf(false)}
+    val historyIndex=remember(current){history.associateBy{it.spot.qid}}
+    val due=remember(local,vm.coach.day){vm.coach.due(d,local)}
+    val cards=remember(vm.coach.memory,vm.coach.day){vm.coach.dueCards(d)}
+    val namesAndCounts=remember(current,local,d){
+        listOf(local.values.count{it.pending},local.values.count{it.star},history.count{it.wrong>=2},
+            d.review.high.size,history.count{it.high},history.size)
+    }
+    var summary by rememberSaveable{mutableStateOf(false)}
     val title=names[mode.ordinal]
-    val groupCount=history.map{it.record}.distinct().size
-    Column{
-        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
-            Box(Modifier.weight(1f)){Heading("复习",24)}
-            TextButton({vm.push(Screen.Notes)}){Text("笔记")}
-            TextButton({vm.push(Screen.Plan)}){Text("复习计划")}
+    val groupCount=remember(current){history.map{it.record}.distinct().size}
+    val listState=rememberLazyListState()
+    LaunchedEffect(vm.reviewKey){if(vm.reviewKey>0)listState.scrollToItem(0)}
+    LazyColumn(state=listState,contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(10.dp)){
+        item{
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.weight(1f)){Heading("复习",24)}
+                TextButton({vm.push(Screen.Notes)}){Text("笔记")}
+                TextButton({vm.push(Screen.Plan)}){Text("学习计划")}
+            }
         }
-        LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(11.dp)) {
-            item{
-                WhiteCard{
-                    Text("站内错题分布",fontWeight=FontWeight.Bold,fontSize=16.sp)
-                    Spacer(Modifier.height(9.dp))
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                        DataPoint(groupCount.toString(),"错题记录")
-                        DataPoint(history.count{it.wrong>=2}.toString(),"重复错题")
-                        DataPoint(history.count{it.high}.toString(),"高频重合")
+        item{
+            Column(Modifier.fillMaxWidth().clip(cardShape).background(Mist).padding(16.dp)){
+                Text("今日到期",color=Pine,fontWeight=FontWeight.Bold,fontSize=16.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    Column(Modifier.weight(1f)){
+                        Text(due.size.toString()+" 道题",fontWeight=FontWeight.Bold,fontSize=21.sp,color=Ink)
+                        TextButton({if(due.isEmpty())vm.todayPractice() else vm.exerciseDue()},contentPadding=PaddingValues(horizontal=0.dp)){
+                            Text(if(due.isEmpty())"去做今日练习" else "开始到期复习")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.size(18.dp))
+                        }
                     }
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        TextButton({vm.earlier=!vm.earlier}){Text(if(vm.earlier)"交卷前 · 切到当前" else "当前 · 看交卷前")}
-                        Spacer(Modifier.weight(1f))
-                        TextButton({summary=!summary}){Text(if(summary)"收起" else "查看分布")}
-                    }
-                    if(summary) current.chapters.forEach{(name,n)->
-                        Row(Modifier.fillMaxWidth().padding(vertical=4.dp)){
-                            Hint(name,Modifier.weight(1f));Text("$n",color=Pine,fontSize=13.sp)
+                    Column(Modifier.weight(1f)){
+                        Text(cards.size.toString()+" 条考点",fontWeight=FontWeight.Bold,fontSize=21.sp,color=Ink)
+                        TextButton(vm::recallBatch,contentPadding=PaddingValues(horizontal=0.dp)){
+                            Text(if(cards.isEmpty())"随机自测" else "开始考点复习")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.size(18.dp))
                         }
                     }
                 }
             }
-            item{
-                Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
-                    for(row in 0..1)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                        repeat(3){i->
-                            val n=i+row*3
-                            Box(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(if(mode.ordinal==n)Pine else Color.White)
-                                .clickable{vm.reviewType=Review.entries[n]}.padding(vertical=12.dp),contentAlignment=Alignment.Center){
-                                Text(names[n],fontSize=14.sp,color=if(mode.ordinal==n)Color.White else Ink)
-                            }
+        }
+        item {
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text("复习清单",fontWeight=FontWeight.Bold,fontSize=18.sp,modifier=Modifier.weight(1f))
+                TextButton({summary=!summary}){Text(if(summary)"收起分布" else "错题分布")}
+            }
+            if(summary)WhiteCard{
+                val max=current.chapters.maxOfOrNull{it.second}?.coerceAtLeast(1)?:1
+                Hint("站内"+(if(vm.earlier)"交卷前" else "当前")+"共 $groupCount 条记录，按小问拆成 "+history.size+" 题。")
+                current.chapters.forEach{(name,n)->
+                    Row(Modifier.fillMaxWidth().padding(top=12.dp,bottom=5.dp)){
+                        Text(name,Modifier.weight(1f),fontSize=14.sp)
+                        Text("$n",fontWeight=FontWeight.SemiBold,color=Pine)
+                    }
+                    LinearProgressIndicator(progress={n.toFloat()/max},modifier=Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),trackColor=Mist)
+                }
+            }
+        }
+        item{
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                for(row in 0..1)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    repeat(3){i->
+                        val n=i+row*3
+                        val active=mode.ordinal==n
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
+                            .background(if(active)Pine else SurfaceBase).clickable{vm.reviewType=Review.entries[n]}
+                            .padding(vertical=11.dp,horizontal=5.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                            Text(namesAndCounts[n].toString(),color=if(active)OnPine else Ink,fontSize=21.sp,fontWeight=FontWeight.SemiBold)
+                            Text(names[n],fontSize=13.sp,color=if(active)OnPine else Muted)
                         }
                     }
                 }
             }
-            item{
-                Hint(when(mode){
-                    Review.Mistakes->"只记录本机答错的题，连续答对两次后自动移出。"
-                    Review.Bookmarks->"收藏题目后可在这里集中练习。"
-                    Review.Repeated->"按希赛个人错题记录筛选累计错过两次及以上的题。"
-                    Review.High->"希赛目录 "+d.highCount+" 题，实际练习 "+d.review.high.size+" 题。与个人错题分别保存。"
-                    Review.Intersection->"同时出现在站内个人错题与高频错题中的试题。"
-                    Review.History->"站内 "+groupCount+" 条错题记录，按小问拆成 "+history.size+" 道练习。"
-                })
+        }
+        item{
+            if(mode in listOf(Review.History,Review.Intersection,Review.Repeated)){
+                ChipRail(listOf("当前错题","交卷前记录"),if(vm.earlier)1 else 0){vm.earlier=it==1}
+                Spacer(Modifier.height(10.dp))
             }
-            if(list.isNotEmpty())item {Primary("开始练习 · "+list.size+" 题",{vm.practice(title,list)})}
-            else item {Placeholder("暂时没有符合条件的题目",if(mode==Review.Mistakes)"可以先练习站内错题或高频考点。" else "")}
-            itemsIndexed(list,key={i,sp->mode.name+"-"+i+"-"+sp.qid}){i,sp->
-                val r=history.firstOrNull{it.spot.qid==sp.qid}
-                val info=when(mode){
-                    Review.Mistakes->"本机错 "+local[sp.qid]?.wrong+" 次"
-                    Review.Bookmarks->sp.hint
-                    Review.High->sp.hint+if(r!=null)" · 个人错题" else ""
-                    else->if(r==null)sp.hint else r.day+" · 错 "+r.wrong+" 次"+if(r.high)" · 高频" else ""
-                }
-                Group{EntryRow(sp.short,info){vm.practice(title,list,i)}}
+            Hint(when(mode){
+                Review.Mistakes->"本机做错的题，连续答对两次后自动移出。"
+                Review.Bookmarks->"练习时点心形图标收藏题目。"
+                Review.Repeated->"站内累计错过两次及以上的题。"
+                Review.High->"站内目录 "+d.highCount+" 题，实际练习 "+d.review.high.size+" 题。"
+                Review.Intersection->"同时出现在站内个人错题与高频错题中的题。"
+                Review.History->"站内 "+groupCount+" 条记录，按小问拆成 "+history.size+" 题。"
+            })
+        }
+        if(list.isNotEmpty())item {Primary("开始练习 · "+list.size+" 题",{vm.practice(title,list)})}
+        else item {
+            Placeholder(if(mode==Review.Mistakes)"暂时没有待巩固的本地错题" else "暂无符合条件的题目")
+            if(mode==Review.Mistakes)OutlinedButton(onClick={vm.reviewType=Review.History},modifier=Modifier.fillMaxWidth()){Text("查看站内个人错题")}
+        }
+        itemsIndexed(list,key={i,sp->mode.name+"-"+i+"-"+sp.qid}){i,sp->
+            val r=historyIndex[sp.qid]
+            val info=when(mode){
+                Review.Mistakes->"本机错 "+local[sp.qid]?.wrong+" 次 · 连续答对 "+local[sp.qid]?.streak+" 次"
+                Review.Bookmarks->sp.hint
+                Review.High->sp.hint+if(r!=null)" · 个人错题" else ""
+                else->if(r==null)sp.hint else r.day+" · 错 "+r.wrong+" 次"+if(r.high)" · 高频" else ""
             }
+            Group{EntryRow(sp.short,info){vm.practice(title,list,i)}}
         }
     }
 }

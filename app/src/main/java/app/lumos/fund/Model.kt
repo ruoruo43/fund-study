@@ -11,7 +11,7 @@ data class ExamPaper(val id: String, val title: String, val category: String, va
 data class Topic(val id: String, val title: String, val doc: String, val chapter: String, val section: String, val hint: String, val pages: String)
 data class Book(val id: String, val title: String, val count: Int)
 data class PagePart(val file: String, val begin: Float = 0f, val end: Float = 1f)
-data class Lesson(val topic: Topic, val text: String, val images: List<PagePart>)
+data class Lesson(val topic: Topic, val text: String, val images: List<PagePart>, val sections:List<Passage> = listOf(Passage(text)))
 data class Question(
     val qid: String, val source: String, val number: Int, val title: String,
     val stem: String, val options: List<String>, val answer: String, val note: String,
@@ -31,13 +31,29 @@ data class Stats(val questions: Int = 0, val topics: Int = 0, val answered: Int 
 data class WrongItem(val spot: Spot, val record: String, val wrong: Int, val day: String, val high: Boolean)
 data class ReviewData(val history: List<WrongItem> = emptyList(), val high: List<Spot> = emptyList(), val chapters: List<Pair<String, Int>> = emptyList())
 data class Session(val title: String, val slots: List<Spot>, val pos: Int, val question: Question,
-                   val choice: String? = null, val revealed: Boolean = false) {
+                   val choice: String? = null, val revealed: Boolean = false, val attempts: Map<Int,String> = emptyMap(),val paperId:String?=null) {
     val spot get() = slots[pos]
+    val answered get() = attempts.count { it.value.isNotEmpty() }
+    fun resultAt(i:Int,keys:Map<String,String>)=when(val pick=attempts[i]){null->0;""->3;else->if(pick==keys[slots[i].qid])1 else 2}
+    fun record(value:String?):Session {
+        val log=if(value==null) attempts-pos else attempts+(pos to value)
+        return copy(choice=value?.takeIf { it.isNotEmpty() },revealed=value!=null,attempts=log)
+    }
 }
 data class SubjectData(
     val course: Int, val papers: List<ExamPaper>, val topics: List<Topic>, val books: List<Book>,
     val review: ReviewData, val earlier: ReviewData, val all: List<Spot>,
-    val membership: Map<String, List<String>>, val highCount: Int
-)
+    val membership: Map<String, List<String>>, val highCount: Int, val keys: Map<String,String>
+) {
+    val byId:Map<String,Spot> = all.associateBy { it.qid }
+    val topicById=topics.associateBy{it.id}
+    val byCategory=papers.groupBy { it.category }
+    val byFocus=all.filter{it.hint.isNotBlank()}.groupBy { it.hint }
+}
 fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
-fun String.compact(size: Int = 78) = replace(Regex("\\s+")," ").trim().let { if(it.length>size) it.take(size)+"…" else it }
+private val whitespace=Regex("\\s+")
+fun String.compact(size:Int=78):String {
+    // Most labels contain no whitespace. Avoid allocating a regex matcher on every label.
+    val collapsed=if(none{it.isWhitespace()})this else replace(whitespace," ").trim()
+    return if(collapsed.length>size)collapsed.take(size)+"…" else collapsed
+}

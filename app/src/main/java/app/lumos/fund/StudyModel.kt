@@ -29,7 +29,22 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     var installed by mutableStateOf(false);private set
     var percent by mutableIntStateOf(0);private set
     var alert by mutableStateOf<String?>(null)
-    var records by mutableStateOf<Map<String,Record>>(emptyMap());private set
+    private val logMap=mutableStateMapOf<String,Record>()
+    val records:Map<String,Record> get()=logMap.toMap()
+    var lastPositions by mutableStateOf<Map<String,Int>>(emptyMap());private set
+    var themeMode by mutableIntStateOf(progress.preference("theme").coerceIn(0,2));private set
+    var readingSize by mutableIntStateOf(progress.preference("scale",17).coerceIn(15,23));private set
+    var preferText by mutableStateOf(progress.preference("text",1)==1);private set
+    var showExam by mutableStateOf(false)
+    var showWeak by mutableStateOf(false)
+    fun openWeak(){if(busy)return;showWeak=true;push(Screen.Plan)}
+    private var preload: Job?=null
+    private val trail=java.util.ArrayDeque<Session>()
+    fun setTheme(mode:Int){themeMode=mode;progress.preferenceSet("theme",mode)}
+    fun setReading(value:Int){readingSize=value.coerceIn(15,23);progress.preferenceSet("scale",readingSize)}
+    fun setTextMode(text:Boolean){preferText=text;progress.preferenceSet("text",if(text)1 else 0)}
+    fun lastPos(id:String)=lastPositions[id]?:1
+    fun releaseImages(){preload?.cancel();viewModelScope.launch(Dispatchers.IO){library.trim()}}
     var stats by mutableStateOf(Stats());private set
     var category by mutableStateOf(Course.categories[0]);private set
     var reviewType by mutableStateOf(Review.Mistakes)
@@ -68,146 +83,197 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         loading=true; percent=0; loadError=""
         viewModelScope.launch {
             try {
-                val ready=withContext(Dispatchers.IO){
-                    Updates.removeOld(context)
-                    library.start { percent=it }
-                }
-                if(ready)loadSubject(course)
+                loadSubject(course,open=true)
             }catch(e:CancellationException){throw e}
             catch(e:Exception){loadError=if(e is UserError)e.explanation else "学习库未能打开。请检查手机剩余空间，再重试。"}
             finally{loading=false}
         }
     }
 
-    private suspend fun loadSubject(s:Int) {
-        val (data,log)=withContext(Dispatchers.IO){library.subject(s) to progress.records(s)}
+    private suspend fun loadSubject(s:Int,open:Boolean=false) {
+        // Issue the open, read-only index and progress load in a single background turn.
+        // Initial composition can proceed while the data is prepared.
+        val (data,state,extras)=withContext(Dispatchers.IO){
+            if(open){
+                Updates.removeOld(context)
+                if(!library.start { percent=it })return@withContext null
+            }
+            val contents=library.subject(s)
+            val bundle=progress.load(contents)
+            Triple(contents,bundle,coach.snapshot(s,bundle,contents.byId.keys))
+        }?:return
         resetChat()
-        course=s
-        subject=data; records=log; coach.load(s)
+        course=s;subject=data;logMap.clear();logMap.putAll(state.records)
+        coach.applySnapshot(s,extras)
         progress.select(s)
-        val bookmark=progress.resume(s)
-        lastTitle=bookmark?.optString("name")?:""
-        lastNumber=bookmark?.optInt("position",bookmark.optInt("no"))?:0
-        lastLesson=data.topics.find { it.id==progress.page(s) }
-        session=null;lesson=null;book="";earlier=false
+        lastTitle=state.marker?.title.orEmpty()
+        lastNumber=state.marker?.position?:0
+        lastPositions=state.last
+        lastLesson=progress.page(s)?.let(data.topicById::get)
+        session=null;lesson=null;book="";earlier=false;trail.clear()
+        examQuestion=null;activeLessonList=emptyList();showExam=false;showWeak=false
         reviewType=Review.Mistakes
         refresh()
         installed=true
+        preload?.cancel()
+        preload=viewModelScope.launch(Dispatchers.IO){
+            delay(550)
+            runCatching{ library.warm(s) }
+        }
     }
     private fun refresh(){
         val midnight=LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val values=records.values
+        val values=logMap.values
         stats=Stats(subject?.all?.size?:0,subject?.topics?.size?:0,values.count{it.times>0},
             values.sumOf{it.times},values.sumOf{it.hits},values.count{it.time>=midnight})
     }
-    fun syncDate(){if(installed){coach.today();refresh()}}
+    private var lastDay=LocalDate.now().toEpochDay()
+    fun syncDate(){
+        val day=LocalDate.now().toEpochDay()
+        if(installed&&lastDay!=day){coach.today();refresh();lastDay=day}
+    }
     fun choose(s:Int) {
         if(s==course||busy||loading)return
-        val tab=screen
         val filter=reviewType
-        perform { loadSubject(s);home(tab);reviewType=filter }
+        perform { loadSubject(s);reviewType=filter }
     }
     private fun perform(block:suspend ()->Unit){
         if(busy)return
         busy=true
         viewModelScope.launch{
             try{block()}catch(e:CancellationException){throw e}
-            catch(e:Exception){alert=e.readable("无法读取当前内容，请返回后重试。")}
+            catch(_:android.database.sqlite.SQLiteFullException){alert="存储空间不足，未能保存，请清理空间后重试"}
+            catch(e:Exception){alert=e.readable("操作未完成，请重试。")}
             finally{busy=false}
         }
     }
     fun home(tab:Screen){
-        stack.clear();screen=tab;resetChat()
+        if(busy||loading)return
+        stack.clear();screen=tab;resetChat();trail.clear()
     }
-    fun push(next:Screen) { if(screen!=next){stack+=screen;screen=next} }
+    fun push(next:Screen) { if(!busy&&!loading)navigate(next) }
+    private fun navigate(next:Screen){if(screen!=next){stack+=screen;screen=next}}
     fun back(){
         if(busy||loading)return
         if(chatOpen){chatOpen=false;return}
         val from=screen
+        if(from==Screen.Question && trail.isNotEmpty()){
+            val previous=trail.peekLast() ?: return
+            perform {
+                withContext(Dispatchers.IO){progress.save(course,previous,replace=true)}
+                trail.removeLast(); checkpoint(previous); resetChat()
+            }
+            return
+        }
         screen=stack.removeLastOrNull()?:Screen.Home
         if(from==Screen.Api&&askingFromConfig){askingFromConfig=false;chatOpen=true}
         if(from==Screen.Question||from==Screen.Lesson)resetChat()
     }
-    fun papers(name:String){category=name; push(Screen.PaperList)}
-    fun review(mode:Review){reviewType=mode;earlier=false;reviewKey++;home(Screen.Review)}
+    fun papers(name:String){if(busy)return;category=name; push(Screen.PaperList)}
+    fun review(mode:Review){if(busy)return;reviewType=mode;earlier=false;reviewKey++;home(Screen.Review)}
     fun practice(title:String,items:List<Spot>,pos:Int=0) {
         if(items.isEmpty()){alert="当前分组暂无可练习题目";return}
-        perform { openQuestion(title,items,pos);push(Screen.Question) }
+        perform {openQuestion(title,items,pos)}
     }
     fun practicePaper(p:ExamPaper,fromStart:Boolean=false) {
         perform {
-            val rows=withContext(Dispatchers.IO){library.paper(p.id)}
-            val start=if(fromStart)0 else (progress.lastPos(course,p.id)-1).coerceIn(0,rows.lastIndex)
-            openQuestion(p.title,rows,start);push(Screen.Question)
+            val (rows,choices)=withContext(Dispatchers.IO){
+                library.paper(subject!!,p.id) to if(fromStart)emptyMap() else progress.paperChoices(course,p)
+            }
+            val start=if(fromStart)0 else (lastPos(p.id)-1).coerceIn(0,rows.lastIndex)
+            openQuestion(p.title,rows,start,choices,paperId=p.id,restart=fromStart)
         }
     }
     fun quick(){
         val data=subject?:return
-        val next=data.all.filter { (records[it.qid]?.times?:0)==0 }.shuffled().take(10)
+        val prior=records
+        val next=data.all.filter { (prior[it.qid]?.times?:0)==0 }.shuffled().take(10)
         val add=if(next.size<10)(data.all-next.toSet()).shuffled().take(10-next.size) else emptyList()
         practice("随手练 10 题",next+add)
     }
+    fun todayPractice(){
+        if(busy)return
+        syncDate()
+        val data=subject?:return
+        val batch=todaySet(data.all,records,coach.day,coach.goal,stats.today)
+        practice("今日练习",batch.spots)
+    }
     fun resume(){
-        val saved=progress.resume(course)?:return quick()
+        val data=subject?:return
+        if(lastTitle.isEmpty())return todayPractice()
         perform {
-            val rows=withContext(Dispatchers.IO){
-                val names=saved.getJSONArray("slots").strings()
-                val all=subject!!.all.associateBy { it.qid }
-                val history=(subject!!.review.history+subject!!.earlier.history).associate { it.spot.let { sp->sp.paper+":"+sp.number to sp } }
-                val cache=subject!!.membership
-                names.mapNotNull { key ->
-                    history[key]?:run {
-                        val pid=key.substringBefore(':')
-                        val n=key.substringAfter(':').toInt()
-                        val qid=cache[pid]?.getOrNull(n-1)
-                        all[qid]?.copy(paper=pid,number=n)
-                    }
-                }
-            }
-            val n=rows.indexOfFirst {it.paper==saved.getString("paper")&&it.number==saved.getInt("no")&&it.qid==saved.getString("id")}
-            if(n<0)throw UserError("原练习已变更，请重新选题")
-            openQuestion(saved.getString("name"),rows,n,saved.optString("choice").takeIf{it.isNotEmpty()},saved.optBoolean("shown"))
-            push(Screen.Question)
+            val b=withContext(Dispatchers.IO){progress.restore(data)}
+                ?:throw UserError("练习已变更，请从题库重新选题")
+            openQuestion(b.title,b.slots,b.pos,b.attempts,false,b.paperId)
         }
     }
     private fun checkpoint(next:Session){
         session=next
         lastTitle=next.title
         lastNumber=next.pos+1
-        progress.persist(course,next)
+        next.paperId?.let{pid->if(lastPositions[pid]!=next.spot.number)lastPositions=lastPositions+(pid to next.spot.number)}
     }
-    private suspend fun openQuestion(title:String,rows:List<Spot>,index:Int,choice:String?=null,reveal:Boolean=false){
-        val q=withContext(Dispatchers.IO){library.question(rows[index])}
+    private suspend fun openQuestion(title:String,rows:List<Spot>,index:Int,
+                                    picks:Map<Int,String> = emptyMap(),replace:Boolean=true,paperId:String?=null,restart:Boolean=false){
+        val item=withContext(Dispatchers.IO){
+            val q=library.question(rows[index])
+            val picked=picks[index]
+            val v=Session(title,rows,index,q,picked?.takeIf(String::isNotEmpty),picked!=null,picks,paperId)
+            progress.save(course,v,replace=replace,restart=restart)
+            v
+        }
+        if(replace&&screen==Screen.Question)session?.let{
+            if(trail.size>=6)trail.removeFirst()
+            trail.addLast(it)
+        }
         resetChat()
-        checkpoint(Session(title,rows,index,q,choice,reveal))
+        checkpoint(item)
+        navigate(Screen.Question)
+        if(index+1<rows.size)viewModelScope.launch(Dispatchers.IO){runCatching{ library.question(rows[index+1]) }}
     }
     fun move(pos:Int){
         val current=session?:return
-        if(pos !in current.slots.indices)return
-        perform {openQuestion(current.title,current.slots,pos)}
+        if(pos !in current.slots.indices||pos==current.pos)return
+        perform {openQuestion(current.title,current.slots,pos,current.attempts,false,current.paperId)}
     }
     fun answer(key:String){
-        val current=session?:return
-        if(current.revealed||busy)return
-        val q=current.question
-        val rec=(records[q.qid]?:Record()).answer(key,q.answer,System.currentTimeMillis())
-        progress.update(course,q.qid,rec)
-        records=records+(q.qid to rec)
-        checkpoint(current.copy(choice=key,revealed=true))
-        resetChat()
-        refresh();coach.updateToday(stats.today)
+        val original=session?:return
+        if(original.revealed||busy||screen!=Screen.Question)return
+        val q=original.question
+        val prior=logMap[q.qid]?:Record()
+        val now=System.currentTimeMillis()
+        val rec=prior.answer(key,q.answer,now)
+        syncDate()
+        val nextStats=stats.updated(prior,rec,LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        val next=original.record(key)
+        perform {
+            // Show feedback in the next frame. Navigation stays locked until the write commits.
+            resetChat()
+            withFeedback(original,next,{session=it}){
+                withContext(Dispatchers.IO){progress.save(course,next,selection=true,record=rec,today=nextStats.today)}
+            }
+            logMap[q.qid]=rec;stats=nextStats
+            coach.updateToday(stats.today)
+        }
     }
     fun toggleAnswer(){
         val current=session?:return
-        checkpoint(current.copy(choice=null,revealed=!current.revealed))
-        resetChat()
+        if(busy||screen!=Screen.Question)return
+        val next=current.record(if(current.revealed)null else "")
+        perform {
+            withContext(Dispatchers.IO){progress.save(course,next,selection=true)}
+            checkpoint(next)
+            resetChat()
+        }
     }
     fun star(){
         val id=session?.question?.qid?:return
-        val r=records[id]?:Record()
+        val r=logMap[id]?:Record()
         val next=r.copy(star=!r.star)
-        records=records+(id to next)
-        progress.update(course,id,next)
+        perform {
+            withContext(Dispatchers.IO){progress.favorite(course,id,next)}
+            logMap[id]=next
+        }
     }
     fun read(topic:Topic,topics:List<Topic> = subject!!.topics, selfTest:Boolean=false){
         perform {
@@ -215,18 +281,30 @@ class StudyModel(app:Application):AndroidViewModel(app) {
             lesson=l;lastLesson=topic;activeLessonList=topics;recall=selfTest
             progress.page(course,topic.id)
             resetChat()
-            push(Screen.Lesson)
+            navigate(Screen.Lesson)
         }
     }
     fun exerciseDue(){
-        coach.today()
+        syncDate()
         val items=coach.due(subject!!,records)
         if(items.isEmpty())return quick()
         practice("到期复习",items.take(goalLimit()))
     }
     private fun goalLimit()=coach.goal.coerceAtLeast(10)
+    fun openExam(){
+        if(busy)return
+        val e=coach.exam
+        if(e!=null&&!e.finished){examPage(e.pos);return}
+        showExam=true
+        push(Screen.Plan)
+    }
+    fun recallBatch(){
+        val data=subject?:return
+        val cards=coach.dueCards(data).ifEmpty{data.topics.shuffled().take(10)}
+        if(cards.isNotEmpty())read(cards.first(),cards,true)
+    }
     fun challenge(n:Int){
-        if(n !in listOf(10,20,50,100))return
+        if(busy||n !in listOf(10,20,50,100)||coach.exam?.finished==false)return
         val ids=subject!!.all.shuffled().take(n).map{it.qid}
         coach.saveExam(Exam(ids,System.currentTimeMillis()+n*72_000L))
         examPage(0)
@@ -236,13 +314,13 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         if(e.finished){push(Screen.Result);return}
         if(pos !in e.ids.indices)return
         perform {
-            val spot=subject!!.all.first{it.qid==e.ids[pos]}
+            val spot=subject!!.byId.getValue(e.ids[pos])
             val next=withContext(Dispatchers.IO){library.question(spot)}
             val now=coach.exam?:return@perform
             if(now.finished)return@perform
             coach.saveExam(now.copy(pos=pos))
             examQuestion=next
-            push(Screen.Exam)
+            navigate(Screen.Exam)
         }
     }
     fun examSelect(choice:String){
@@ -254,24 +332,28 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         val e=coach.exam?:return
         if(e.finished||busy)return
         perform {
-            val map=subject!!.all.associateBy{it.qid}
-            val keys=withContext(Dispatchers.IO){e.ids.map{library.question(map.getValue(it)).answer}}
-            val next=e.copy(finished=true,keys=keys)
-            val updates=records.toMutableMap()
-            for((n,key) in e.picks){
-                val id=e.ids[n]
-                val log=(records[id]?:Record()).answer(key,keys[n],System.currentTimeMillis())
-                updates[id]=log
-                progress.update(course,id,log)
+            val old=records
+            val (next,updates)=withContext(Dispatchers.IO){
+                val keys=e.ids.map(subject!!.keys::getValue)
+                val result=e.copy(finished=true,keys=keys)
+                val now=System.currentTimeMillis()
+                val changes=e.picks.entries.associate{(n,key)->
+                    val id=e.ids[n]
+                    id to (old[id]?:Record()).answer(key,keys[n],now)
+                }
+                val start=LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val today=old.count{it.value.time>=start}+changes.keys.count{(old[it]?.time?:0)<start}
+                progress.finish(course,result,changes,today)
+                result to changes
             }
-            records=updates;refresh();coach.updateToday(stats.today)
+            logMap.putAll(updates);refresh();coach.updateToday(stats.today)
             coach.saveExam(next)
             if(screen==Screen.Exam)screen=Screen.Result
         }
     }
     fun reviewExam(missedOnly:Boolean,start:Int=0){
         val e=coach.exam?:return
-        val data=subject!!.all.associateBy {it.qid}
+        val data=subject!!.byId
         val items=e.ids.indices.filter{!missedOnly||e.picks[it]!=e.keys[it]}.map {
             data.getValue(e.ids[it]).copy(previous=e.picks[it]?:"未答")
         }
@@ -280,14 +362,19 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     fun relatedQuestions(phrase:String){
         if(phrase.isBlank())return
         perform {
-            val ids=withContext(Dispatchers.IO){library.search(course,phrase)}
-            val related=subject!!.all.filter{it.qid in ids&&it.qid!=session?.question?.qid}.shuffled().take(10)
+            val data=subject!!
+            val excluded=session?.question?.qid
+            val peers=data.byFocus[phrase].orEmpty().filter{it.qid!=excluded}
+            val related=if(peers.isNotEmpty())peers.shuffled().take(10) else withContext(Dispatchers.IO){
+                val ids=library.search(course,phrase)
+                data.all.filter{it.qid in ids&&it.qid!=excluded}.shuffled().take(10)
+            }
             if(related.isEmpty())throw UserError("暂时没有其他匹配题，可以换个关键词搜索")
             openQuestion("同考点 · "+phrase,related,0)
-            push(Screen.Question)
         }
     }
     fun openConfig(){
+        if(busy)return
         if(chatOpen){chatOpen=false;askingFromConfig=true}
         push(Screen.Api)
     }
@@ -295,7 +382,8 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         perform {
             withContext(Dispatchers.IO){vault.saveApi(url,model,key,remember)}
             api=vault.config()
-            resetChat()
+            val prompt=if(askingFromConfig)draft else ""
+            resetChat();draft=prompt
             busy=false
             back()
             alert="答疑服务已保存，尚未向服务发送内容"
@@ -387,6 +475,7 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     override fun onCleared(){
         currentNetwork?.cancel()
         vault.clearTemp()
+        progress.close()
         library.close()
         super.onCleared()
     }

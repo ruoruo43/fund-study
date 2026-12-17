@@ -10,6 +10,6 @@
 | [Kotlin 协程](https://github.com/Kotlin/kotlinx.coroutines) | 实际用于读取数据库、图片解码、取消过期请求和网络任务，界面由 ViewModel 驱动 |
 | [OkHttp MockWebServer](https://github.com/square/okhttp/tree/master/mockwebserver) | 仅测试依赖。以临时测试证书运行本地 HTTPS，两轮模拟消息和下载跳转测试不会访问真实 AI 或发送学习资料 |
 
-Jetchat、AndroidX 和 Now in Android 参考文件对应的 Git blob 标识分别为 333aa8ec97f3a34d7e6291472c5fad2238c4c7fc（Conversation）、7e52cdc0bccb643f93da68d0a72080bf0577b95b（UserInput）、d25310dd79efd714ccf2882e73da4b02274e901b（BottomSheetSamples）和 d33c904e5bc260c78dbbbd9439596e42904899f7（OfflineFirstNewsRepository）。主项目仓库与依赖采用 [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) 等上游许可，依赖的版权与许可随上游组件保留。原创灯塔插画与私人数据分开管理。
+Jetchat、AndroidX 和 Now in Android 参考文件对应的 Git blob 标识分别为 333aa8ec97f3a34d7e6291472c5fad2238c4c7fc（Conversation）、7e52cdc0bccb643f93da68d0a72080bf0577b95b（UserInput）、d25310dd79efd714ccf2882e73da4b02274e901b（BottomSheetSamples）和 d33c904e5bc260c78dbbbd9439596e42904899f7（OfflineFirstNewsRepository）。主项目仓库与依赖采用 [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) 等上游许可，依赖的版权与许可随上游组件保留。灯塔与帆船主题插画与私人数据分开管理。
 
 题库不用网页抓取或 WebView 脚本执行。生产网络传输用系统 HttpsURLConnection，没有第三方模型 SDK、动态代码下载或分析 SDK。为便于复核，Gradle 校验文件锁定各依赖实际工件的 SHA-256，运行时坐标另用 [OSV](https://google.github.io/osv.dev/post-v1-querybatch/) 查询。哈希锁定能发现本次基线之后的文件变化，不能证明软件绝对没有漏洞。

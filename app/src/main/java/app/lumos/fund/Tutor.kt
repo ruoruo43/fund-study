@@ -40,14 +40,14 @@ import kotlin.math.roundToInt
         val x=with(density){(maxWidth-96.dp).toPx().coerceAtLeast(0f)}
         val y=with(density){(maxHeight-57.dp).toPx().coerceAtLeast(0f)}
         val effective=Offset((x+delta.x).coerceIn(0f,x),(y+delta.y).coerceIn(0f,y))
-        Surface(onClick={vm.chatOpen=true},modifier=Modifier
+        Surface(onClick={if(!vm.busy)vm.chatOpen=true},modifier=Modifier
             .offset {IntOffset(effective.x.roundToInt(),effective.y.roundToInt())}
             .pointerInput(x,y){detectDragGestures { change,amount->
                 change.consume()
                 delta=Offset((delta.x+amount.x).coerceIn(-x,0f),(delta.y+amount.y).coerceIn(-y,0f))
-            }},shape=CircleShape,color=Ink,shadowElevation=6.dp) {
+            }},shape=CircleShape,color=if(isNight)Color(0xff254f57)else Deep,shadowElevation=3.dp) {
             Row(Modifier.height(47.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(Icons.Default.Star,null,Modifier.size(18.dp),tint=Color(0xffffd788))
+                Icon(StudyIcons.spark,null,Modifier.size(18.dp),tint=Color(0xffffd788))
                 Spacer(Modifier.width(5.dp))
                 Text("问 AI",color=Color.White,fontSize=14.sp,fontWeight=FontWeight.Bold)
             }
@@ -57,7 +57,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun TutorSheet(vm:StudyModel){
-    val clip=vm.currentClip()?:return
+    val clip=remember(vm.screen,vm.lesson,vm.session){vm.currentClip()}?:return
     val modal=rememberModalBottomSheetState(skipPartiallyExpanded=true)
     val history=vm.chat
     val focus=LocalFocusManager.current
@@ -78,7 +78,7 @@ import kotlin.math.roundToInt
             "分析错因" to "对照我这次的选择和标准答案，帮我找出误区和判断方法。",
             "再考一道" to "换一个场景出一道类似题，先不要公布答案。")
     }
-    ModalBottomSheet(onDismissRequest={vm.chatOpen=false},sheetState=modal,containerColor=Color.White,
+    ModalBottomSheet(onDismissRequest={vm.chatOpen=false},sheetState=modal,containerColor=SurfaceBase,
         contentWindowInsets={WindowInsets.safeDrawing},dragHandle=null) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.91f).imePadding().padding(horizontal=16.dp)) {
             Box(Modifier.padding(top=9.dp,bottom=6.dp).size(38.dp,4.dp).align(Alignment.CenterHorizontally).background(Line,CircleShape))
@@ -131,7 +131,7 @@ import kotlin.math.roundToInt
                 if(vm.chatError.isNotEmpty())item{Hint(vm.chatError,color=Coral)}
             }
             LaunchedEffect(history,vm.sending,vm.chatError){
-                if(history.isNotEmpty()||vm.sending||vm.chatError.isNotBlank())state.scrollToItem((state.layoutInfo.totalItemsCount-1).coerceAtLeast(0))
+                if(history.isNotEmpty()||vm.sending||vm.chatError.isNotBlank())state.scrollToItem((history.size-1+(if(vm.sending||vm.chatError.isNotBlank())1 else 0)).coerceAtLeast(0))
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                 prompts.forEach{(label,prompt)->AssistChip(onClick={vm.draft=prompt},enabled=!vm.sending,label={Text(label,fontSize=13.sp)})}
@@ -176,7 +176,7 @@ import kotlin.math.roundToInt
     Column(Modifier.fillMaxWidth(),horizontalAlignment=if(mine)Alignment.End else Alignment.Start) {
         if(!mine)Hint("AI 讲解",color=Pine)
         Box(Modifier.widthIn(max=520.dp).clip(RoundedCornerShape(15.dp)).background(if(mine)Pine else Paper).padding(13.dp)){
-            SelectionContainer{Text(value,fontSize=16.sp,lineHeight=25.sp,color=if(mine)Color.White else Ink)}
+            SelectionContainer{Text(value,fontSize=16.sp,lineHeight=25.sp,color=if(mine)OnPine else Ink)}
         }
     }
 }

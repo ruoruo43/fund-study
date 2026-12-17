@@ -32,19 +32,38 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.*
 
 @Composable fun StudyImage(vm:StudyModel,part:PagePart,index:Int=0){
-    val bmp by produceState<ImageBitmap?>(null,part){
-        value=withContext(Dispatchers.IO){runCatching {decodePart(vm.library.image(part),part).asImageBitmap()}.getOrNull()}
-    }
+    var refresh by remember(part){mutableIntStateOf(0)}
+    var failed by remember(part,refresh){mutableStateOf(false)}
+    val bmp by key(part,refresh){ produceState<ImageBitmap?>(null,part,refresh){
+        try{value=withContext(Dispatchers.IO){vm.library.picture(part)}}catch(e:CancellationException){throw e}
+        catch(_:Exception){failed=true}
+    }}
     val b=bmp
     var open by remember(part){mutableStateOf(false)}
-    if(b==null)Box(Modifier.fillMaxWidth().height(64.dp),contentAlignment=Alignment.Center){Hint("正在读取配图…")}
+    if(b==null)Box(Modifier.fillMaxWidth().height(65.dp),contentAlignment=Alignment.Center){
+        if(failed)TextButton(onClick={refresh++}){Text("重新加载配图")} else Hint("正在读取配图…")
+    }
     else {
         Image(bitmap=b,contentDescription="查看配图 "+(index+1),modifier=Modifier.fillMaxWidth()
             .aspectRatio(b.width.toFloat()/b.height).clip(RoundedCornerShape(5.dp)).clickable{open=true},contentScale=ContentScale.FillWidth)
         if(open)Dialog(onDismissRequest={open=false},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
+            val view=LocalView.current
+            SideEffect{
+                (view.parent as? DialogWindowProvider)?.window?.let{window->
+                    val system=WindowCompat.getInsetsController(window,view)
+                    system.isAppearanceLightStatusBars=false
+                    system.isAppearanceLightNavigationBars=false
+                }
+            }
             var zoom by remember{mutableFloatStateOf(1f)}
             var shift by remember{mutableStateOf(Offset.Zero)}
             Box(Modifier.fillMaxSize().background(Color(0xff112024)).safeDrawingPadding()){
@@ -59,10 +78,10 @@ import kotlinx.coroutines.*
                     }.pointerInput(b){detectTapGestures(onDoubleTap={
                         zoom=if(zoom>1)1f else 2.7f;shift=Offset.Zero
                     })}.graphicsLayer {scaleX=zoom;scaleY=zoom;translationX=shift.x;translationY=shift.y})
-                IconButton(onClick={open=false},modifier=Modifier.align(Alignment.TopEnd).padding(10.dp).background(Ink,CircleShape)){
+                IconButton(onClick={open=false},modifier=Modifier.align(Alignment.TopEnd).padding(10.dp).background(Deep,CircleShape)){
                     Icon(Icons.Default.Close,"关闭大图",tint=Color.White)
                 }
-                Row(Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(CircleShape).background(Ink)){
+                Row(Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(CircleShape).background(Deep)){
                     TextButton(onClick={zoom=1f;shift=Offset.Zero}){Text("还原",color=Color.White)}
                     TextButton(onClick={zoom=(zoom+.75f).coerceAtMost(6f)}){Text("放大",color=Color.White)}
                 }
@@ -95,9 +114,13 @@ import kotlinx.coroutines.*
 }
 @Composable fun QuestionCard(vm:StudyModel,q:Question,answer:String?,shown:Boolean,pick:(String)->Unit){
     WhiteCard {
-        Hint("单选题",color=Pine)
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text("单选题",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=Pine)
+            Spacer(Modifier.weight(1f))
+            if(shown&&answer!=null)Hint(if(answer==q.answer)"本次答对" else "答错了 · 复盘一下",color=if(answer==q.answer)Pine else Coral)
+        }
         Spacer(Modifier.height(7.dp))
-        SelectionContainer{Text(q.stem,lineHeight=29.sp,fontSize=18.sp,fontWeight=FontWeight.Medium)}
+        SelectionContainer{Text(q.stem,lineHeight=(vm.readingSize+12).sp,fontSize=(vm.readingSize+1).sp,fontWeight=FontWeight.Medium)}
         q.stemImages.forEachIndexed {i,img->Spacer(Modifier.height(10.dp));StudyImage(vm,img,i)}
         Spacer(Modifier.height(9.dp))
         q.options.forEachIndexed { i,value->
@@ -105,35 +128,45 @@ import kotlinx.coroutines.*
             val active=key==answer
             val correct=shown&&key==q.answer
             val tint=when{correct->Pine;shown&&active->Coral;active->Ocean;else->Muted}
-            val surface=when{correct->Mist;shown&&active->Peach;active->Sky;else->Color.White}
+            val surface=when{correct->Mist;shown&&active->Peach;active->Sky;else->SurfaceBase}
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(surface)
                 .border(1.dp,if(correct||active)tint else Line,RoundedCornerShape(14.dp))
                 .clickable(enabled=!shown){pick(key)}.padding(12.dp),verticalAlignment=Alignment.CenterVertically){
                 Box(Modifier.size(29.dp).background(if(correct||active)tint else Paper,CircleShape),contentAlignment=Alignment.Center){
-                    Text(key,fontSize=15.sp,color=if(correct||active)Color.White else Ink,fontWeight=FontWeight.SemiBold)
+                    Text(key,fontSize=15.sp,color=if(correct||active)OnPine else Ink,fontWeight=FontWeight.SemiBold)
                 }
                 Spacer(Modifier.width(11.dp))
-                Text(value,Modifier.weight(1f),fontSize=16.sp,lineHeight=24.sp,color=if(correct||active)tint else Ink)
+                Text(value,Modifier.weight(1f),fontSize=vm.readingSize.sp,lineHeight=(vm.readingSize+8).sp,color=if(correct||active)tint else Ink)
                 if(correct)Icon(Icons.Default.Check,"正确选项",tint=Pine,modifier=Modifier.size(20.dp))
+                else if(active&&shown)Icon(Icons.Default.Close,"错选",tint=Coral,modifier=Modifier.size(20.dp))
             }
         }
     }
 }
-@Composable fun Explanation(vm:StudyModel,s:Session){
+@Composable fun Explanation(vm:StudyModel,s:Session,showQuestion:()->Unit){
     val q=s.question
     val correct=s.choice==q.answer
+    var lookup by remember(q.qid){mutableStateOf(false)}
+    if(lookup)References(vm,question=q){lookup=false}
     WhiteCard {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text(if(s.choice==null)"正确答案 "+q.answer else if(correct)"回答正确" else "正确答案 "+q.answer,
+            Text(if(correct)"回答正确 · "+q.answer else "正确答案 "+q.answer,
                 color=Pine,fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
             if(s.choice!=null&&!correct)Text("你选了 "+s.choice,fontSize=15.sp,color=Coral)
+            IconButton(onClick=showQuestion){Icon(Icons.Default.KeyboardArrowUp,"回看题干",tint=Pine)}
         }
         if(s.spot.previous.isNotBlank())Hint((if(s.title=="模拟复盘")"模拟作答 " else "站内作答 ")+s.spot.previous,Modifier.padding(top=6.dp))
         if(q.topic.isNotBlank())Hint(q.topic.replace(">"," › "),Modifier.padding(top=10.dp),Pine)
-        HorizontalDivider(Modifier.padding(vertical=13.dp),color=Line)
-        Text("题库解析",fontSize=16.sp,fontWeight=FontWeight.Bold)
-        if(q.note.isNotBlank())SelectionContainer {Text(q.note,Modifier.padding(top=8.dp),lineHeight=26.sp,fontSize=16.sp)}
+        vm.records[q.qid]?.takeIf{!vm.busy&&it.times>0}?.let{r->Hint(if(r.pending&&r.streak==0)"已加入本地错题 · 今天再练" else "下次复习  "+java.time.LocalDate.ofEpochDay(nextReview(r)),Modifier.padding(top=5.dp))}
+        HorizontalDivider(Modifier.padding(top=11.dp,bottom=2.dp),color=Line)
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text("题库解析",fontSize=16.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+            TextButton(onClick={lookup=true},contentPadding=PaddingValues(2.dp)){
+                Icon(StudyIcons.book,null,modifier=Modifier.size(17.dp));Spacer(Modifier.width(6.dp));Text("对照讲义")
+            }
+        }
+        if(q.note.isNotBlank())SelectionContainer {Text(q.note,Modifier.padding(top=8.dp),lineHeight=(vm.readingSize+11).sp,fontSize=vm.readingSize.sp)}
         if(q.note.isBlank()&&q.noteImages.isEmpty())Hint("原题未提供解析，可向 AI 追问。")
         q.noteImages.forEachIndexed {i,p->Spacer(Modifier.height(8.dp));StudyImage(vm,p,i)}
         val phrase=q.topic.lineSequence().first().substringAfterLast(">").trim()
@@ -148,16 +181,22 @@ import kotlinx.coroutines.*
     val s=vm.session?:return
     val q=s.question
     val rec=vm.records[q.qid]
+    var fontPanel by remember{mutableStateOf(false)}
+    if(fontPanel)ReadingOptions(vm){fontPanel=false}
     var grid by remember{mutableStateOf(false)}
     var end by remember{mutableStateOf(false)}
     val state=rememberLazyListState()
-    LaunchedEffect(q.source,q.number){state.scrollToItem(0)}
-    LaunchedEffect(s.choice){if(s.choice!=null&&s.revealed&&state.layoutInfo.totalItemsCount>1){
-        val info=state.layoutInfo.visibleItemsInfo.firstOrNull{it.index==1}
-        if(info==null||info.offset>state.layoutInfo.viewportEndOffset-300) state.animateScrollToItem(1)
-    }}
+    val scope=rememberCoroutineScope()
+    LaunchedEffect(q.source,q.number,s.revealed){
+        if(!s.revealed)state.scrollToItem(0)
+        else {
+            val info=state.layoutInfo.visibleItemsInfo.firstOrNull{it.index==1}
+            if(info==null||info.offset>state.layoutInfo.viewportEndOffset*3/4)state.scrollToItem(1,-state.layoutInfo.viewportEndOffset/8)
+        }
+    }
     Column {
         Top(s.title,vm::back,"第 "+(s.pos+1)+" / "+s.slots.size+" 题"){
+            TypeControl {fontPanel=true}
             NoteAction(vm,q.qid)
             IconButton(onClick=vm::star){Icon(if(rec?.star==true)Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 if(rec?.star==true)"取消收藏" else "收藏",tint=if(rec?.star==true)Coral else Pine)}
@@ -166,43 +205,57 @@ import kotlinx.coroutines.*
         LinearProgressIndicator(progress={(s.pos+1f)/s.slots.size},modifier=Modifier.fillMaxWidth(),trackColor=Mist)
         LazyColumn(state=state,modifier=Modifier.weight(1f),contentPadding=PaddingValues(15.dp,14.dp,15.dp,26.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             item {QuestionCard(vm,q,s.choice,s.revealed,vm::answer)}
-            if(s.revealed)item {Explanation(vm,s)}
+            if(s.revealed)item {Explanation(vm,s){scope.launch{state.animateScrollToItem(0)}}}
             else item { Hint("选择后查看解析。需要思路时，可以先问 AI。",Modifier.padding(horizontal=4.dp)) }
             if(q.qid in vm.coach.notes)item{MyNote(vm,q.qid)}
         }
-        Row(Modifier.background(Color.White).fillMaxWidth().padding(start=5.dp,end=99.dp,top=10.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
-            TextButton(onClick={vm.move(s.pos-1)},enabled=s.pos>0,modifier=Modifier.weight(1f)){Text("上一题")}
-            TextButton(onClick=vm::toggleAnswer,modifier=Modifier.weight(1f)){Text(if(s.revealed)"重做" else "看答案")}
+        Row(Modifier.background(SurfaceBase).fillMaxWidth().padding(start=5.dp,end=99.dp,top=10.dp,bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
+            TextButton(onClick={vm.move(s.pos-1)},enabled=s.pos>0,modifier=Modifier.weight(1f),contentPadding=PaddingValues(2.dp)){Text("上一题")}
+            TextButton(onClick=vm::toggleAnswer,modifier=Modifier.weight(1f),contentPadding=PaddingValues(2.dp)){Text(if(s.revealed)"重做" else "看答案")}
             Button(onClick={if(s.pos<s.slots.lastIndex)vm.move(s.pos+1) else end=true},
                 shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(horizontal=5.dp),modifier=Modifier.weight(1.24f).heightIn(min=47.dp)){
                 Text(if(s.pos<s.slots.lastIndex)"下一题" else "完成")
             }
         }
     }
-    if(grid)NumberDialog(s.pos,s.slots.map{sp->vm.records[sp.qid]?.let { if(it.times==0)0 else if(it.pending)2 else 1 }?:0},false,
+    if(grid)NumberDialog(s.pos,s.slots.indices.map{s.resultAt(it,vm.subject!!.keys)},false,
         onPick={grid=false;vm.move(it)},dismiss={grid=false})
     if(end){
-        val answered=s.slots.count{(vm.records[it.qid]?.times?:0)>0}
-        val left=s.slots.filter{vm.records[it.qid]?.pending==true}
-        AlertDialog(onDismissRequest={end=false},title={Text("本组学习情况")},
-            text={Text("本组共 "+s.slots.size+" 题，本机练过 "+answered+" 题，待巩固 "+left.size+" 题。")},
+        val answered=s.answered
+        val missed=s.slots.indices.filter{s.resultAt(it,vm.subject!!.keys)==2}
+        val unseen=s.slots.indices.firstOrNull {s.attempts[it].isNullOrEmpty()}
+        val left=missed.map{s.slots[it]}
+        AlertDialog(onDismissRequest={end=false},title={Text("本轮小结")},
+            text={Column {
+                Text("已答 "+answered+" / "+s.slots.size+" 题，需巩固 "+left.size+" 题。")
+                if(unseen!=null)TextButton(onClick={end=false;vm.move(unseen)}){Text("补练未答题")}
+            }},
             confirmButton={TextButton(onClick={end=false;vm.back()}){Text("返回目录")}},
-            dismissButton={TextButton(onClick={end=false;if(left.isEmpty())vm.move(0) else vm.practice("巩固练习",left)}){Text(if(left.isEmpty())"再练一遍" else "重练错题")}})
+            dismissButton={TextButton(onClick={end=false;if(left.isEmpty())vm.practice(s.title,s.slots) else vm.practice("巩固练习",left)}){Text(if(left.isEmpty())"再练一遍" else "重练错题")}})
     }
 }
 
 @Composable fun NumberDialog(selected:Int,codes:List<Int>,exam:Boolean,onPick:(Int)->Unit,dismiss:()->Unit){
+    val scroll=rememberLazyGridState(initialFirstVisibleItemIndex=(selected-12).coerceAtLeast(0))
     AlertDialog(onDismissRequest=dismiss,title={Text("答题卡")},text={
         Column {
-            Hint(if(exam)"绿色为已选择，灰色为未选择" else "绿色为已练，橙色为待巩固，灰色为未练")
-            LazyVerticalGrid(columns=GridCells.Fixed(5),modifier=Modifier.fillMaxWidth().heightIn(max=360.dp),
+            if(exam)Hint("已选 "+codes.count{it==1}+" / "+codes.size+" 题")
+            else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(11.dp)){
+                listOf("答对" to Pine,"答错" to Coral,"已看" to Ocean,"未答" to Muted).forEachIndexed{i,(title,color)->
+                    Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
+                        Text(codes.count{it==(i+1)%4}.toString(),fontWeight=FontWeight.Bold,fontSize=18.sp,color=color)
+                        Hint(title,color=color)
+                    }
+                }
+            }
+            LazyVerticalGrid(state=scroll,columns=GridCells.Adaptive(46.dp),modifier=Modifier.fillMaxWidth().heightIn(max=360.dp),
                 horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(7.dp),
                 contentPadding=PaddingValues(vertical=12.dp)){
                 itemsIndexed(codes){i,v->
-                    Box(Modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).background(when(v){1->Mist;2->Peach;else->Paper})
+                    Box(Modifier.heightIn(min=48.dp).semantics{stateDescription=when(v){1->if(exam)"已选" else "答对";2->"答错";3->"看过解析";else->"未答"}}.clip(RoundedCornerShape(10.dp)).background(when(v){1->Mist;2->Peach;3->Sky;else->Paper})
                         .then(if(selected==i)Modifier.border(2.dp,Pine,RoundedCornerShape(10.dp)) else Modifier)
                         .clickable {onPick(i)},contentAlignment=Alignment.Center){
-                        Text((i+1).toString(),color=if(v==2)Coral else Ink,fontSize=14.sp)
+                        Text((i+1).toString(),color=when(v){1->Pine;2->Coral;3->Ocean;else->Ink},fontSize=14.sp)
                     }
                 }
             }
@@ -245,7 +298,7 @@ import kotlinx.coroutines.*
 }
 @Composable fun ResultScreen(vm:StudyModel){
     val e=vm.coach.exam?:return
-    val questions=remember(e){vm.subject!!.all.associateBy{it.qid}}
+    val questions=vm.subject!!.byId
     Column {
         Top("模拟复盘",vm::back)
         LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(12.dp)){

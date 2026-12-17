@@ -32,6 +32,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import java.net.URI
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 @Composable fun SettingsScreen(vm:StudyModel) {
     Column{
@@ -49,6 +51,7 @@ import java.net.URI
                     }
                 }
             }
+            item{WhiteCard{DisplayControls(vm)}}
             item{
                 Group{
                     EntryRow("AI 答疑",if(vm.api.hasKey)URI(vm.api.url).host else "配置服务地址、模型和令牌",
@@ -198,4 +201,41 @@ import java.net.URI
             }
         }
     }
+}
+
+@Composable fun TypeControl(action:()->Unit){
+    TextButton(onClick=action,modifier=Modifier.width(48.dp),contentPadding=PaddingValues(0.dp)){
+        Text("Aa",fontWeight=FontWeight.Bold,modifier=Modifier.semantics{contentDescription="字号与外观"})
+    }
+}
+
+@Composable fun DisplayControls(vm:StudyModel){
+    Text("外观",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paper).padding(4.dp)) {
+        listOf("跟随系统","浅色","深色").forEachIndexed { i,label->
+            val selected=vm.themeMode==i
+            Box(Modifier.weight(1f).heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
+                .background(if(selected)Pine else Color.Transparent).clickable{vm.setTheme(i)}.padding(4.dp),
+                contentAlignment=Alignment.Center){
+                Text(label,fontSize=14.sp,color=if(selected)OnPine else Ink)
+            }
+        }
+    }
+    Spacer(Modifier.height(15.dp))
+    Row(verticalAlignment=Alignment.CenterVertically){
+        Text("正文字号",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f),fontWeight=FontWeight.Bold)
+        IconButton(onClick={vm.setReading(vm.readingSize-1)},enabled=vm.readingSize>15){Text("−",fontSize=22.sp)}
+        Text(vm.readingSize.toString(),color=Pine,fontWeight=FontWeight.Bold)
+        IconButton(onClick={vm.setReading(vm.readingSize+1)},enabled=vm.readingSize<23){Icon(Icons.Default.Add,"增大字号")}
+    }
+    Text("适用于试题、讲义文字和解析。",color=Muted,fontSize=vm.readingSize.sp,lineHeight=(vm.readingSize+9).sp)
+    Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically){
+        Text("优先阅读文字版",modifier=Modifier.weight(1f),fontSize=15.sp)
+        Switch(checked=vm.preferText,onCheckedChange=vm::setTextMode)
+    }
+}
+@Composable fun ReadingOptions(vm:StudyModel,close:()->Unit){
+    AlertDialog(onDismissRequest=close,text={Column(Modifier.verticalScroll(rememberScrollState())){DisplayControls(vm)}},
+        confirmButton={TextButton(onClick=close){Text("完成")}},dismissButton={TextButton(onClick={vm.setReading(17);vm.setTheme(0);vm.setTextMode(true)}){Text("恢复默认")}})
 }

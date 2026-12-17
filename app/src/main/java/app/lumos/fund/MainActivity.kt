@@ -23,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -32,43 +31,94 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-val Ink=Color(0xff162f33)
-val Pine=Color(0xff0b635c)
-val Muted=Color(0xff596f71)
-val Mist=Color(0xffe2f1eb)
-val Paper=Color(0xfff4f6f3)
-val Line=Color(0xffdce4df)
-val Amber=Color(0xff995416)
-val Coral=Color(0xffb04337)
-val Peach=Color(0xffffeae2)
-val Plum=Color(0xff625d96)
-val Sky=Color(0xffe4eef9)
-val Ocean=Color(0xff295f8f)
-val cardShape=RoundedCornerShape(19.dp)
-val cream=Color(0xfffff2d7)
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.activity.compose.ReportDrawnWhen
+import android.content.ComponentCallbacks2
+import kotlinx.coroutines.delay
+
+val Deep=Color(0xff123b40)
+val Sun=Color(0xffffd58b)
+private val LocalNight=staticCompositionLocalOf{false}
+val isNight:Boolean @Composable get()=LocalNight.current
+val Paper:Color @Composable get()=MaterialTheme.colorScheme.background
+val SurfaceBase:Color @Composable get()=MaterialTheme.colorScheme.surface
+val Ink:Color @Composable get()=MaterialTheme.colorScheme.onSurface
+val OnPine:Color @Composable get()=MaterialTheme.colorScheme.onPrimary
+val Pine:Color @Composable get()=MaterialTheme.colorScheme.primary
+val Muted:Color @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
+val Line:Color @Composable get()=MaterialTheme.colorScheme.outlineVariant
+val Mist:Color @Composable get()=MaterialTheme.colorScheme.primaryContainer
+val Amber:Color @Composable get()=if(isNight) Color(0xffffcb87) else Color(0xff94470f)
+val Coral:Color @Composable get()=if(isNight) Color(0xffffb6a7) else Color(0xffa93426)
+val Plum:Color @Composable get()=if(isNight) Color(0xffd4c5fe) else Color(0xff614192)
+val Peach:Color @Composable get()=if(isNight) Color(0xff482b2b) else Color(0xffffece7)
+val Sky:Color @Composable get()=if(isNight) Color(0xff213a51) else Color(0xffe6eefb)
+val Ocean:Color @Composable get()=if(isNight) Color(0xffa2d5ff) else Color(0xff235c89)
+val cream:Color @Composable get()=if(isNight) Color(0xff443423) else Color(0xfffff0d9)
+val lilac:Color @Composable get()=if(isNight) Color(0xff352d49) else Color(0xffeeeafb)
+val cardShape=RoundedCornerShape(21.dp)
 val neutralInsets=WindowInsets(0,0,0,0)
-private val colors=lightColorScheme(primary=Pine,onPrimary=Color.White,background=Paper,
-    surface=Color.White,onSurface=Ink,onBackground=Ink,secondary=Pine,secondaryContainer=Mist,
-    onSecondaryContainer=Pine,primaryContainer=Mist,onPrimaryContainer=Pine,
-    outline=Muted,outlineVariant=Line,surfaceVariant=Paper,onSurfaceVariant=Muted,
-    surfaceContainer=Color.White,surfaceContainerLow=Color.White,surfaceContainerHigh=Color.White,
-    surfaceContainerHighest=Paper,error=Coral)
+
+private fun palette(dark:Boolean,blue:Boolean): ColorScheme {
+    val bg=if(dark)Color(0xff0e191c)else if(blue)Color(0xfff3f6fb) else Color(0xfff4f7f5)
+    val panel=if(dark)Color(0xff18272b) else Color.White
+    val ink=if(dark)Color(0xffedf5f5) else Color(0xff152e35)
+    val subtle=if(dark)Color(0xffb2c5c9) else Color(0xff53676d)
+    val primary=when {
+        blue&&dark->Color(0xff9ecdf9)
+        dark->Color(0xff87ddc8)
+        blue->Color(0xff265e92)
+        else->Color(0xff00665e)
+    }
+    val soft=when {
+        blue&&dark->Color(0xff203c55)
+        dark->Color(0xff154741)
+        blue->Color(0xffdfecfa)
+        else->Color(0xffdcf1e9)
+    }
+    val base=if(dark) darkColorScheme() else lightColorScheme()
+    return base.copy(primary=primary,onPrimary=if(dark)Deep else Color.White,primaryContainer=soft,onPrimaryContainer=primary,
+        secondary=primary,secondaryContainer=soft,onSecondaryContainer=primary,background=bg,onBackground=ink,
+        surface=panel,onSurface=ink,surfaceVariant=bg,onSurfaceVariant=subtle,outline=subtle,
+        surfaceContainer=panel,surfaceContainerLow=panel,surfaceContainerHigh=panel,surfaceContainerHighest=bg,
+        surfaceTint=Color.Transparent,outlineVariant=if(dark)Color(0xff365056)else Color(0xffdce5e4),
+        error=if(dark)Color(0xffffb6a7)else Color(0xffad3929))
+}
 
 class MainActivity:ComponentActivity(){
     private val vm: StudyModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?){
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(statusBarStyle=androidx.activity.SystemBarStyle.light(0,0),
-            navigationBarStyle=androidx.activity.SystemBarStyle.light(0,0))
+        val model=vm
+        enableEdgeToEdge()
         if(Build.VERSION.SDK_INT>=29)window.isNavigationBarContrastEnforced=false
-        setContent { MaterialTheme(colorScheme=colors) { App(vm) } }
+        setContent {
+            val dark=when(model.themeMode){1->false;2->true;else->isSystemInDarkTheme()}
+            val view=LocalView.current
+            SideEffect {
+                val system=WindowCompat.getInsetsController(window,view)
+                system.isAppearanceLightStatusBars=!dark
+                system.isAppearanceLightNavigationBars=!dark
+            }
+            ReportDrawnWhen { !vm.loading }
+            val scheme=remember(dark,vm.course){palette(dark,vm.course==3)}
+            MaterialTheme(colorScheme=scheme) {
+                CompositionLocalProvider(LocalNight provides dark,LocalContentColor provides scheme.onBackground){ App(vm) }
+            }
+        }
     }
     override fun onResume(){super.onResume();vm.syncDate()}
+    override fun onTrimMemory(level:Int){super.onTrimMemory(level);if(level>=ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)vm.releaseImages()}
 }
 
 @Composable
 fun App(vm:StudyModel){
-    val context=LocalContext.current
+    val snack=remember{SnackbarHostState()}
+    val size=LocalWindowInfo.current.containerSize
+    val expanded=with(LocalDensity.current){size.width.toDp()>=720.dp&&size.height.toDp()>=350.dp}
     val holder=rememberSaveableStateHolder()
     val tab=vm.screen
     val tabs=listOf(Screen.Home,Screen.Bank,Screen.Read,Screen.Review)
@@ -80,20 +130,31 @@ fun App(vm:StudyModel){
             else->vm.back()
         }
     }
-    LaunchedEffect(vm.alert){
-        vm.alert?.let{Toast.makeText(context,it,Toast.LENGTH_LONG).show();vm.alert=null}
+    val message=vm.alert
+    LaunchedEffect(message) {
+        if(message!=null){
+            snack.currentSnackbarData?.dismiss()
+            snack.showSnackbar(message,duration=SnackbarDuration.Short)
+            if(vm.alert==message)vm.alert=null
+        }
+    }
+    LaunchedEffect(vm.course) {
+        while(true){delay(60000);vm.syncDate()}
     }
     Box(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
         if(vm.loading || (!vm.installed&&tab==Screen.Home)){
-            Welcome(vm)
+            if(vm.loading && vm.percent==0)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(30.dp))}
+            else Welcome(vm)
         }else{
-            Column(Modifier.fillMaxSize().imePadding()){
+            Row(Modifier.fillMaxSize().imePadding()){
+              if(main&&expanded)AppNavigation(vm,tab,tabs,true)
+              Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment=Alignment.CenterHorizontally){
                 if(main)SubjectBar(vm)
                 Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max=800.dp).fillMaxSize()){
+                    Box(Modifier.widthIn(max=if(tab==Screen.Home||tab==Screen.Bank)1000.dp else 820.dp).fillMaxSize()){
                         key(vm.course){
                             holder.SaveableStateProvider(vm.course.toString()+"-"+tab.name+
-                                when(tab){Screen.PaperList->vm.category;Screen.Review->vm.reviewKey.toString();else->""}) {
+                                when(tab){Screen.PaperList->vm.category;Screen.Review->"";else->""}) {
                                 when(tab){
                                     Screen.Home->Dashboard(vm)
                                     Screen.Bank->Bank(vm)
@@ -115,20 +176,39 @@ fun App(vm:StudyModel){
                         }
                         if(tab==Screen.Question||tab==Screen.Lesson)TutorFab(vm)
                     }
-                    if(vm.busy)LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
-                }
-                if(main)NavigationBar(containerColor=Color.White,windowInsets=neutralInsets,tonalElevation=0.dp){
-                    val labels=listOf("学习","题库","知识点","复习")
-                    val icons=listOf(Icons.Default.Home,Icons.AutoMirrored.Filled.List,Icons.Default.Create,Icons.Default.Refresh)
-                    tabs.forEachIndexed{i,t->
-                        NavigationBarItem(selected=tab==t,onClick={vm.home(t)},icon={Icon(icons[i],null)},
-                            label={Text(labels[i],fontWeight=if(tab==t)FontWeight.Bold else FontWeight.Normal)},
-                            colors=NavigationBarItemDefaults.colors(indicatorColor=Mist,selectedIconColor=Pine,
-                                selectedTextColor=Pine,unselectedTextColor=Muted,unselectedIconColor=Muted))
+                    if(vm.busy){
+                        var slow by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { delay(170);slow=true }
+                        if(slow)LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
+                if(main&&!expanded)AppNavigation(vm,tab,tabs,false)
+              }
             }
             if(vm.chatOpen)TutorSheet(vm)
+        }
+        SnackbarHost(snack,Modifier.align(Alignment.BottomCenter).padding(bottom=if(main&&!expanded)76.dp else 10.dp))
+    }
+}
+
+@Composable private fun AppNavigation(vm:StudyModel,tab:Screen,tabs:List<Screen>,rail:Boolean){
+    val labels=listOf("学习","题库","知识点","复习")
+    val icons=listOf(Icons.Default.Home,StudyIcons.quiz,StudyIcons.book,StudyIcons.review)
+    if(rail){
+        NavigationRail(containerColor=SurfaceBase,windowInsets=neutralInsets){
+            tabs.forEachIndexed {i,t->
+                NavigationRailItem(selected=tab==t,onClick={vm.home(t)},icon={Icon(icons[i],null)},label={Text(labels[i])})
+            }
+        }
+    } else {
+        HorizontalDivider(color=Line.copy(alpha=.65f))
+        NavigationBar(containerColor=SurfaceBase,windowInsets=neutralInsets,tonalElevation=0.dp,modifier=Modifier.heightIn(min=66.dp)){
+            tabs.forEachIndexed{i,t->
+                NavigationBarItem(selected=tab==t,onClick={vm.home(t)},icon={Icon(icons[i],null)},
+                    label={Text(labels[i],fontWeight=if(tab==t)FontWeight.Bold else FontWeight.Normal)},
+                    colors=NavigationBarItemDefaults.colors(indicatorColor=Mist,selectedIconColor=Pine,
+                        selectedTextColor=Pine,unselectedTextColor=Muted,unselectedIconColor=Muted))
+            }
         }
     }
 }
@@ -175,14 +255,14 @@ fun App(vm:StudyModel){
 @Composable fun SubjectBar(vm:StudyModel){
     var open by remember {mutableStateOf(false)}
     Row(Modifier.fillMaxWidth().padding(start=20.dp,end=8.dp,top=6.dp,bottom=5.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text("知屿",fontSize=23.sp,color=Ink,fontWeight=FontWeight.Bold)
+        Text("知屿",fontSize=24.sp,color=Ink,fontWeight=FontWeight.Bold)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)){
-            Row(Modifier.clip(CircleShape).background(Mist).clickable{open=true}.padding(horizontal=11.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.heightIn(min=48.dp).clickable{open=true}.padding(vertical=7.dp).clip(CircleShape).background(Mist).padding(horizontal=11.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
                 Text(Course.label(vm.course),color=Pine,fontWeight=FontWeight.SemiBold,fontSize=14.sp)
                 Icon(Icons.Default.ArrowDropDown,null,Modifier.size(19.dp),tint=Pine)
             }
-            DropdownMenu(expanded=open,onDismissRequest={open=false},containerColor=Color.White) {
+            DropdownMenu(expanded=open,onDismissRequest={open=false},containerColor=SurfaceBase) {
                 Course.names.forEach{(s,n)->DropdownMenuItem(text={Column{Text(Course.label(s),fontWeight=FontWeight.Bold);Hint(n)}},
                     onClick={open=false;vm.choose(s)},trailingIcon={if(vm.course==s)Icon(Icons.Default.Check,null,tint=Pine)})}
             }
@@ -194,16 +274,16 @@ fun App(vm:StudyModel){
 
 @Composable fun Top(title:String,back:()->Unit,detail:String="",actions:@Composable RowScope.()->Unit={}){
     Row(Modifier.fillMaxWidth().heightIn(min=56.dp).padding(end=8.dp),verticalAlignment=Alignment.CenterVertically) {
-        IconButton(onClick=back){Icon(Icons.AutoMirrored.Filled.ArrowBack,"返回")}
-        Column(Modifier.weight(1f)){
-            Text(title,fontWeight=FontWeight.SemiBold,fontSize=18.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=Ink)
+        IconButton(onClick=back){Icon(Icons.AutoMirrored.Filled.ArrowBack,"返回",tint=Ink)}
+        Column(Modifier.weight(1f).padding(vertical=6.dp)){
+            Text(title,fontWeight=FontWeight.SemiBold,fontSize=if(detail.isBlank())18.sp else 16.sp,lineHeight=21.sp,style=LocalTextStyle.current.copy(lineBreak=androidx.compose.ui.text.style.LineBreak.Heading),maxLines=2,overflow=TextOverflow.Ellipsis,color=Ink)
             if(detail.isNotBlank())Text(detail,fontSize=12.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
         actions()
     }
 }
 @Composable fun WhiteCard(modifier:Modifier=Modifier,action:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit){
-    Column(modifier.fillMaxWidth().clip(cardShape).background(Color.White)
+    Column(modifier.fillMaxWidth().clip(cardShape).background(SurfaceBase)
         .then(if(action!=null) Modifier.clickable(onClick=action) else Modifier).padding(17.dp),content=content)
 }
 @Composable fun Heading(label:String,sz:Int=21){Text(label,color=Ink,fontSize=sz.sp,fontWeight=FontWeight.Bold,lineHeight=(sz+9).sp)}
@@ -222,7 +302,7 @@ fun App(vm:StudyModel){
     }
 }
 @Composable fun Primary(label:String,action:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true){
-    Button(onClick=action,enabled=enabled,modifier=modifier.fillMaxWidth().heightIn(min=49.dp),shape=RoundedCornerShape(15.dp)){
+    Button(onClick=action,enabled=enabled,modifier=modifier.fillMaxWidth().heightIn(min=49.dp),shape=RoundedCornerShape(16.dp)){
         Text(label,fontWeight=FontWeight.Bold,fontSize=15.sp)
     }
 }
@@ -245,22 +325,22 @@ fun App(vm:StudyModel){
     }
 }
 @Composable fun Group(content:@Composable ColumnScope.()->Unit) {
-    Column(Modifier.fillMaxWidth().clip(cardShape).background(Color.White),content=content)
+    Column(Modifier.fillMaxWidth().clip(cardShape).background(SurfaceBase),content=content)
 }
-@Composable fun DividerLine(){HorizontalDivider(Modifier.padding(horizontal=15.dp),color=Paper)}
+@Composable fun DividerLine(){HorizontalDivider(Modifier.padding(horizontal=15.dp),color=Line.copy(alpha=.65f))}
 @Composable fun SearchBox(value:String,label:String,change:(String)->Unit){
     OutlinedTextField(value=value,onValueChange={change(it.take(120))},placeholder={Text(label,fontSize=15.sp)},leadingIcon={Icon(Icons.Default.Search,null)},
         trailingIcon=if(value.isEmpty())null else {{IconButton({change("")}){Icon(Icons.Default.Close,"清空搜索")}}},
         singleLine=true,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),
-        colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=Color.White,focusedContainerColor=Color.White,unfocusedBorderColor=Line))
+        colors=OutlinedTextFieldDefaults.colors(unfocusedContainerColor=SurfaceBase,focusedContainerColor=SurfaceBase,unfocusedBorderColor=Line))
 }
 @Composable fun ChipRail(options:List<String>,chosen:Int,onPick:(Int)->Unit){
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed {index,label->
             val on=chosen==index
-            Box(Modifier.clip(CircleShape).background(if(on)Pine else Color.White)
-                .clickable{onPick(index)}.padding(horizontal=15.dp,vertical=10.dp)){
-                Text(label,fontSize=14.sp,color=if(on)Color.White else Ink,fontWeight=if(on)FontWeight.Bold else FontWeight.Medium)
+            Box(Modifier.heightIn(min=48.dp).clip(CircleShape).background(if(on)Pine else SurfaceBase)
+                .clickable{onPick(index)}.padding(horizontal=15.dp,vertical=10.dp),contentAlignment=Alignment.Center){
+                Text(label,fontSize=14.sp,color=if(on)OnPine else Ink,fontWeight=if(on)FontWeight.Bold else FontWeight.Medium)
             }
         }
     }
@@ -271,4 +351,4 @@ fun App(vm:StudyModel){
         if(extra.isNotBlank())Hint(extra,Modifier.padding(top=7.dp))
     }
 }
-val feedPadding=PaddingValues(start=16.dp,end=16.dp,top=8.dp,bottom=32.dp)
+val feedPadding=PaddingValues(start=17.dp,end=17.dp,top=8.dp,bottom=32.dp)

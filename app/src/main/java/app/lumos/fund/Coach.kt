@@ -37,33 +37,57 @@ fun nextReview(r:Record):Long {
     return dayOf(r.time)+delay
 }
 
+internal data class CoachSnapshot(val notes:Map<String,String>,val cards:Map<String,Pair<Int,Long>>,
+    val days:Map<Long,Int>,val exam:Exam?)
+internal fun Exam.validFor(allowed:Set<String>):Boolean{
+    if(ids.size !in 1..100||ids.distinct().size!=ids.size||pos !in ids.indices||ids.any{it !in allowed})return false
+    if(picks.any{it.key !in ids.indices||it.value !in listOf("A","B","C","D")})return false
+    return if(finished)keys.size==ids.size&&keys.all{it in listOf("A","B","C","D")} else keys.isEmpty()
+}
+
 class Coach(ctx:Context) {
     private val prefs=ctx.getSharedPreferences("coach_v1",Context.MODE_PRIVATE)
-    var goal by mutableIntStateOf(prefs.getInt("goal",20));private set
+    var goal by mutableIntStateOf(prefs.getInt("goal",20).coerceIn(1,200));private set
     var notes by mutableStateOf<Map<String,String>>(emptyMap());private set
     var memory by mutableStateOf<Map<String,Pair<Int,Long>>>(emptyMap());private set
     var exam by mutableStateOf<Exam?>(null);private set
     var day by mutableLongStateOf(LocalDate.now().toEpochDay());private set
     var daily by mutableStateOf<Map<Long,Int>>(emptyMap());private set
     private var s=1
-    fun load(course:Int) {
+    internal fun snapshot(course:Int,prior:Training,allowed:Set<String>):CoachSnapshot {
+        val list=prefs.all
+        val text=mutableMapOf<String,String>()
+        val cards=mutableMapOf<String,Pair<Int,Long>>()
+        val history=mutableMapOf<Long,Int>()
+        for((k,v) in list) {
+            when {
+                k.startsWith("note$course:")&&v is String ->text[k.substringAfter(':')]=v
+                k.startsWith("card$course:")&&v is String -> {
+                    val level=v.substringBefore(':').toIntOrNull()?:continue
+                    val date=v.substringAfter(':').toLongOrNull()?:continue
+                    if(level in 0..5&&date in 0..LocalDate.MAX.toEpochDay())cards[k.substringAfter(':')]=level to date
+                }
+                k.startsWith("daily$course:")&&v is Int -> k.substringAfter(':').toLongOrNull()?.let{history[it]=v}
+            }
+        }
+        val active=(list["exam$course"] as? String)?.let{runCatching{Exam.parse(it)}.getOrNull()}?.takeIf{it.validFor(allowed)}
+        val saved=prior.exam?.takeIf{it.finished&&it.validFor(allowed)&&(active==null||it.until==active.until)}
+        return CoachSnapshot(text,cards,history+prior.days,saved?:active)
+    }
+    internal fun applySnapshot(course:Int,state:CoachSnapshot){
         s=course
         today()
-        val list=prefs.all
-        notes=list.filterKeys{it.startsWith("note$s:")}.mapKeys{it.key.substringAfter(':')}.mapValues { it.value.toString() }
-        memory=list.filterKeys{it.startsWith("card$s:")}.mapKeys{it.key.substringAfter(':')}.mapValues {
-            val v=it.value.toString()
-            v.substringBefore(':').toInt() to v.substringAfter(':').toLong()
-        }
-        exam=prefs.getString("exam$s",null)?.let { runCatching{Exam.parse(it)}.getOrNull() }
-        daily=list.filterKeys{it.startsWith("daily$s:")}.mapKeys{it.key.substringAfter(':').toLong()}.mapValues{it.value as Int}
+        notes=state.notes
+        memory=state.cards
+        daily=state.days
+        exam=state.exam
     }
     fun today(){day=LocalDate.now().toEpochDay()}
     fun goal(value:Int){require(value in 1..200);goal=value;prefs.edit { putInt("goal",value) }}
     fun updateToday(n:Int){
         today()
         daily=daily+(day to n)
-        prefs.edit { putInt("daily$s:$day",n) }
+
     }
     fun note(id:String,text:String){
         val clean=text.trim().take(3000)
@@ -73,7 +97,7 @@ class Coach(ctx:Context) {
     fun rate(id:String,known:Boolean){
         today()
         val level=if(known)((memory[id]?.first?:0)+1).coerceAtMost(5) else 0
-        val due=day+listOf(0,1,3,7,14,30)[level]
+        val due=day+reviewDelay(level)
         memory=memory+(id to (level to due))
         prefs.edit { putString("card$s:$id","$level:$due") }
     }
@@ -81,12 +105,17 @@ class Coach(ctx:Context) {
         exam=e
         prefs.edit { putString("exam$s",e.json()) }
     }
-    fun due(data:SubjectData,records:Map<String,Record>)=data.all.filter { sp->
-        records[sp.qid]?.let { it.times>0&&nextReview(it)<=day }==true
-    }.sortedBy { nextReview(records.getValue(it.qid)) }
+    fun due(data:SubjectData,records:Map<String,Record>):List<Spot> {
+        val today=day
+        return records.mapNotNull{(qid,r)->
+            if(r.times==0)return@mapNotNull null
+            val whenDue=nextReview(r)
+            if(whenDue>today)null else data.byId[qid]?.let{it to whenDue}
+        }.sortedBy{it.second}.map{it.first}
+    }
     fun dueCards(data:SubjectData)=data.topics.filter {t->memory[t.id]?.let{it.second<=day}==true }
     fun weak(data:SubjectData,records:Map<String,Record>):List<WeakPoint> =
-        data.all.filter {it.hint.isNotBlank()}.groupBy{it.hint}.mapNotNull{(key,items)->
+        data.byFocus.mapNotNull{(key,items)->
             val misses=items.sumOf { records[it.qid]?.wrong?:0 }
             if(misses==0)null else WeakPoint(key,misses,items.sumOf{records[it.qid]?.times?:0},
                 items.sortedByDescending{records[it.qid]?.wrong?:0})

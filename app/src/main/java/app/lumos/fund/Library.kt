@@ -4,6 +4,13 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONArray
+import android.util.LruCache
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import java.util.Locale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -11,7 +18,16 @@ import java.security.MessageDigest
 import java.security.DigestInputStream
 import java.util.zip.ZipInputStream
 
-internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+internal fun ByteArray.hex():String {
+    val digits="0123456789abcdef"
+    return buildString(size*2) {
+        for(byte in this@hex){
+            val value=byte.toInt() and 255
+            append(digits[value ushr 4])
+            append(digits[value and 15])
+        }
+    }
+}
 internal fun digest(data: ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).hex()
 
 internal fun copyChecked(input: InputStream, output: OutputStream, max: Long,
@@ -160,7 +176,14 @@ class Library(private val context: Context) {
     private fun <T> query(sql:String, vararg params: String, parse: (Cursor)->T): List<T> =
         checkNotNull(db).rawQuery(sql,params).use { c -> buildList { while (c.moveToNext()) add(parse(c)) } }
 
-    fun subject(s: Int): SubjectData {
+    private val subjects=HashMap<Int,SubjectData>(2)
+    private val cards=LruCache<String,Question>(48)
+    private val lessons=LruCache<String,Lesson>(14)
+    private val indexes=HashMap<Int,StudyIndex>(2)
+    private val chapters=HashMap<Int,StudyIndex>(2)
+    @Synchronized fun subject(s:Int):SubjectData=subjects.getOrPut(s){loadSubject(s)}
+
+    private fun loadSubject(s: Int): SubjectData {
         require(s in Course.names)
         val id=s.toString()
         val papers=query("SELECT id,title,category,received,listed FROM papers WHERE subject=? ORDER BY position",id) {
@@ -173,18 +196,40 @@ class Library(private val context: Context) {
             val p=it.getInt(6);val end=it.getInt(7)
             Topic(it.getString(0),it.getString(1),it.getString(2),it.getString(3),it.getString(4),it.getString(5),if(p==end)"第 "+p+" 页" else "第 "+p+"–"+end+" 页")
         }
-        val member=query("SELECT e.paper,e.qid FROM entries e JOIN papers p ON p.id=e.paper WHERE p.subject=? ORDER BY e.paper,e.number",id) {
-            it.getString(0) to it.getString(1)
-        }.groupBy({it.first},{it.second})
-        val all=query("""SELECT q.id,substr(q.stem,1,120),e.paper,e.number,q.topic FROM questions q
-            JOIN entries e ON e.rowid=(SELECT min(f.rowid) FROM entries f WHERE f.qid=q.id AND f.paper NOT LIKE 'w%')
-            WHERE q.subject=? ORDER BY q.id""",id) {
-            Spot(it.getString(2),it.getInt(3),it.getString(0),it.getString(1).compact(),it.getString(4).substringAfterLast(">").compact(40))
+        // One compact pass yields both ordered paper slots and the earliest source per question.
+        val member=HashMap<String,MutableList<String>>(papers.size)
+        val first=HashMap<String,Pair<String,Int>>(3200)
+        val primary=HashMap<String,Long>(3200)
+        val paperIds=papers.associateBy { it.id }
+        checkNotNull(db).rawQuery("""SELECT paper,number,qid,rowid FROM entries
+            WHERE paper IN (SELECT id FROM papers WHERE subject=?) ORDER BY paper,number""",arrayOf(id)).use { c->
+            while(c.moveToNext()){
+                val paper=paperIds.getValue(c.getString(0)).id
+                val n=c.getInt(1)
+                val qid=c.getString(2)
+                val row=c.getLong(3)
+                val slots=member.getOrPut(paper){ ArrayList(paperIds.getValue(paper).count) }
+                check(slots.size+1==n)
+                slots.add(qid)
+                if(!paper.startsWith('w')&&row<(primary[qid]?:Long.MAX_VALUE)){
+                    first[qid]=paper to n
+                    primary[qid]=row
+                }
+            }
+        }
+        val keys=HashMap<String,String>(first.size)
+        val all=query("""SELECT id,substr(stem,1,125),topic,answer FROM questions NOT INDEXED
+            WHERE subject=?""",id){
+            val qid=it.getString(0)
+            keys[qid]=it.getString(3)
+            val (p,n)=first.getValue(qid)
+            Spot(p,n,qid,it.getString(1).compact(),it.getString(2).substringAfterLast(">").compact(42))
         }
         val high=query("""SELECT paper,number,id,stem,title FROM practice
              WHERE subject=? AND category='高频错题' ORDER BY paper,number""",id) {
             Spot(it.getString(0),it.getInt(1),it.getString(2),it.getString(3).compact(),it.getString(4))
         }
+        val highIds=high.mapTo(hashSetOf()){it.qid}
         fun review(before:Boolean):ReviewData {
             val category=if(before)"交卷前错题" else "我的错题"
             val list=query("""SELECT r.paper,r.number,r.qid,q.stem,r.previous,a.id,a.wrong,a.last,q.topic
@@ -193,25 +238,79 @@ class Library(private val context: Context) {
                 val qid=c.getString(2)
                 WrongItem(Spot(c.getString(0),c.getInt(1),qid,c.getString(3).compact(),
                     c.getString(8).substringAfterLast(">").compact(35),c.getString(4)),c.getString(5),
-                    c.getInt(6),c.getString(7).take(10),high.any{it.qid==qid})
+                    c.getInt(6),c.getString(7).take(10),qid in highIds)
             }
             val chapters=query("SELECT name,sum(count) n FROM nodes WHERE subject=? AND source=? AND level=1 GROUP BY name ORDER BY n DESC", id,category) {
                 it.getString(0) to it.getInt(1)
             }
             return ReviewData(list,high,chapters)
         }
-        return SubjectData(s,papers,topics,books,review(false),review(true),all,member,papers.filter {it.category=="高频错题"}.sumOf {it.listed ?: 0})
+        return SubjectData(s,papers,topics,books,review(false),review(true),all,member,papers.filter {it.category=="高频错题"}.sumOf {it.listed ?: 0},keys)
     }
-    fun paper(id: String) = query("""SELECT number,id,substr(stem,1,125),topic FROM practice WHERE paper=? ORDER BY number""",id) {
-        Spot(id,it.getInt(0),it.getString(1),it.getString(2).compact(),it.getString(3).substringAfterLast(">").compact(42))
+    fun paper(data:SubjectData,id:String):List<Spot> =
+        data.membership.getValue(id).mapIndexed { i,qid ->
+            data.byId.getValue(qid).copy(paper=id,number=i+1)
+        }
+    private fun index(s:Int,topic:Boolean):StudyIndex {
+        val cache=if(topic)chapters else indexes
+        return synchronized(cache){cache.getOrPut(s) {
+            val sql=if(topic) "SELECT id,title,chapter,section,subsection,content FROM topics WHERE subject=?"
+                else "SELECT id,stem,options,topic,explanation FROM questions NOT INDEXED WHERE subject=?"
+            StudyIndex(query(sql,s.toString()){c->
+                val body=buildString {
+                    for(i in 1 until c.columnCount){ if(!c.isNull(i))append(c.getString(i)).append(' ') }
+                }.lowercase(Locale.ROOT)
+                c.getString(0) to body
+            })
+        }}
     }
-    fun findTopics(s:Int,word:String):Set<String> = query(
-        "SELECT id FROM topics WHERE subject=? AND (instr(lower(title||chapter||section||content),lower(?))>0)",s.toString(),word
-    ){it.getString(0)}.toSet()
-    fun search(s:Int,word:String):Set<String> = query(
-        "SELECT id FROM questions WHERE subject=? AND instr(lower(stem||options||topic||explanation),lower(?))>0",s.toString(),word
-    ){it.getString(0)}.toSet()
-    fun question(spot: Spot) = query("""SELECT id,title,stem,options,answer,explanation,topic,images FROM practice WHERE paper=? AND number=?""",
+    fun findTopics(s:Int,word:String):Set<String> = index(s,true).match(word)
+    fun search(s:Int,word:String):Set<String> = index(s,false).match(word)
+    internal suspend fun results(data:SubjectData,word:String):ResultSet {
+        val qids=search(data.course,word)
+        currentCoroutineContext().ensureActive()
+        val tids=findTopics(data.course,word)
+        return ResultSet(data.all.filter{it.qid in qids},data.topics.filter{it.id in tids})
+    }
+    fun warm(s:Int){ index(s,false); index(s,true) }
+    private val nearby=LruCache<String,Connections>(2)
+    internal fun matchPractice(data:SubjectData,t:Lesson):List<Spot>{
+        val key="q"+data.course
+        val graph=nearby.get(key)?:Connections(data.all.map{Fragment(it.qid,it.hint,it.short)}).also{nearby.put(key,it)}
+        val ids=graph.near(t.topic.title,t.topic.section+" "+t.text)
+        return ids.mapNotNull(data.byId::get)
+    }
+    internal fun matchNotes(data:SubjectData,q:Question):List<Topic>{
+        val key="t"+data.course
+        val graph=nearby.get(key)?:Connections(query("SELECT id,title,section,substr(content,1,130) FROM topics WHERE subject=?",
+            data.course.toString()){c->Fragment(c.getString(0),c.getString(1),c.getString(2)+" "+c.getString(3))}
+        ).also{nearby.put(key,it)}
+        val ids=graph.near(q.topic.substringAfterLast('>'),q.stem+" "+q.note,limit=5)
+        return ids.mapNotNull(data.topicById::get)
+    }
+    // Respect memory pressure. Eviction never recycles bitmaps still displayed by Compose.
+    private val pictures=object:LruCache<PagePart,Bitmap>(12*1024*1024) {
+        override fun sizeOf(key:PagePart,value:Bitmap)=value.allocationByteCount
+    }
+    private val banners=LruCache<Int,Bitmap>(2)
+    fun picture(part:PagePart)=(pictures.get(part)?:decodePart(image(part),part).also{
+        if(it.allocationByteCount<=8*1024*1024)pictures.put(part,it)
+    }).asImageBitmap()
+    fun art(res:Int)=(banners.get(res)?:BitmapFactory.decodeResource(context.resources,res,
+        BitmapFactory.Options().apply { inSampleSize=2;inScaled=false }).also{banners.put(res,it)}).asImageBitmap()
+    fun trim(){
+        banners.evictAll();pictures.evictAll();nearby.evictAll()
+        cards.evictAll()
+        lessons.evictAll()
+        synchronized(indexes){indexes.clear()}
+        synchronized(chapters){chapters.clear()}
+    }
+    fun question(spot:Spot):Question {
+        val id=spot.paper+":"+spot.number
+        cards.get(id)?.let {check(it.qid==spot.qid);return it}
+        return loadQuestion(spot).also{cards.put(id,it)}
+    }
+    private fun loadQuestion(spot: Spot) = query("""SELECT id,title,stem,options,answer,explanation,topic,images FROM practice WHERE paper=? AND number=?""",
         spot.paper,spot.number.toString()) {
         check(spot.qid==it.getString(0))
         val images=JSONArray(it.getString(7))
@@ -225,23 +324,30 @@ class Library(private val context: Context) {
             JSONArray(it.getString(3)).strings(), it.getString(4),it.getString(5),it.getString(6),parts("stem"),parts("note"))
     }.single()
 
-    fun lesson(topic: Topic): Lesson {
+    fun lesson(topic:Topic):Lesson = lessons.get(topic.id)?:loadLesson(topic).also{lessons.put(topic.id,it)}
+    private fun loadLesson(topic: Topic): Lesson {
         val (content,refs)=query("SELECT content,refs FROM topics WHERE id=?",topic.id) {
             it.getString(0) to JSONArray(it.getString(1))
         }.single()
         val byPage=(0 until refs.length()).map { refs.getJSONArray(it) }.groupBy { it.getString(0) }
-        return Lesson(topic,content,byPage.map { (page,indices) ->
+        val tables=mutableListOf<org.json.JSONObject>()
+        val images=byPage.map { (page,indices) ->
             query("SELECT file,box,blocks FROM pages WHERE id=?",page){ c ->
                 val bounds=JSONArray(c.getString(1))
                 val top=bounds.getDouble(1)
                 val height=bounds.getDouble(3)-top
                 val blocks=JSONArray(c.getString(2))
-                val boxes=indices.map { blocks.getJSONObject(it.getInt(1)).getJSONArray("box") }
+                val boxes=indices.map { ref->
+                    val block=blocks.getJSONObject(ref.getInt(1))
+                    if(block.optString("kind")=="table")tables.add(block)
+                    block.getJSONArray("box")
+                }
                 val y1=(boxes.minOf { it.getDouble(1) }-top-3)/height
                 val y2=(boxes.maxOf { it.getDouble(3) }-top+3)/height
                 PagePart(c.getString(0),y1.toFloat().coerceIn(0f,1f),y2.toFloat().coerceIn(0f,1f))
             }.single()
-        })
+        }
+        return Lesson(topic,content,images,sectionText(content,tables))
     }
-    fun close() = db?.close()
+    fun close() { db?.close() }
 }
