@@ -22,7 +22,7 @@ internal enum class AtlasLab(val title: String, val prompt: String, val url: Str
         "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/lectures/cash.htm", "3/5.3.c", "3/5.3.e"),
     Ownership("投前、投后与稀释", "投前估值和本轮增资，哪个才是计算持股的分母？",
         "https://www.sec.gov/resources-small-businesses/glossary", "3/5.4.b"),
-    Timing("回款时间与 IRR", "同样赚 21%，一年和两年收回有什么区别？",
+    Timing("回款时间与 IRR", "收回同一笔钱，晚一年会改变年化回报吗？",
         metricsUrl, "3/9.3.e"),
     Returns("DPI、RVPI 与 TVPI", "已分配和剩余价值之间挪动 30 万，总倍数会变吗？",
         metricsUrl, "3/9.3.f", "3/9.3.g"),

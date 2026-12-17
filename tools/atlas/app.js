@@ -81,8 +81,8 @@
     const nav=[["map","map","学习地图",book.diagrams.length],["labs","lab","图解实验",bookLabs().length],["library","cards","考点卡片",book.cards.length]];
     $("#menu").innerHTML=`
       <div id="logo">
-        <svg class="mark" role="img" aria-label="知屿标志" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#535bde"/><path d="M6 12Q14 11 18.6 17V31Q13 26 6 27Z" fill="#dfe4ff"/><path d="M34 12Q26 11 21.4 17V31Q27 26 34 27Z" fill="white"/><circle cx="20" cy="9.5" r="3" fill="#ffd265"/></svg>
-        <span class="wordmark">知屿</span><span class="muted">学习地图</span>
+        ${art("sail","mark")}
+        <span class="wordmark">知屿</span><span class="muted">图解课堂</span>
         ${tool("menu","close","收起目录","","mobile-only")}
       </div>
       <div class="menu-switch">${data.courses.map(c=>button("course",c.id,h(c.label),c===book?"chosen":"",`aria-pressed="${c===book}"`)).join("")}</div>
@@ -93,7 +93,7 @@
         ${book.chapters.map(ch=>{
           const diagrams=book.diagrams.filter(d=>d.section.startsWith(ch.number+"."));
           const on=section===ch.number && mode==="map";
-          return button("section",diagrams[0].section,`<span class="num">${String(ch.number).padStart(2,"0")}</span><b style="flex:1">${h(ch.label)}</b>${icon("chevron")}`,"chapter "+(on?"active":""))+
+          return button("section",diagrams[0].section,`${art(visual.chapters[book.id][ch.number-1])}<b style="flex:1">${h(ch.label)}</b>${icon("chevron")}`,"chapter "+(on?"active":""))+
             (on?`<div class="children">${diagrams.map(d=>button("section",d.section,`<span class="num">${d.section}</span>${h(d.title)}`,"section "+(d===scene?"selected":""),d===scene?'aria-current="step"':"")).join("")}</div>`:"")
         }).join("")}
       </div>
@@ -121,29 +121,130 @@
       </div>`;
     showStatus();
   }
+  // All scene state is local to this view; it never enters marks, quiz statistics or backups.
+  const visual = JSON.parse($("#art").textContent);
+  const uid=()=>book.id+"/"+scene.section;
+  const task=()=>visual.cases[uid()];
+  let picked=-1, pair=[0,1], live=false;
+  const defs=Object.entries(visual.pictures).map(([id,a])=>
+    `<symbol id="pic-${h(id)}" viewBox="0 0 ${a.w} ${a.h}">
+      ${a.layers.map(([c,s,d])=>`<path d="${h(d)}" ${s?`fill="none" stroke="#${h(c)}" stroke-width="${s}" stroke-linecap="round" stroke-linejoin="round"`:`fill="#${h(c)}"`}/>`).join("")}
+    </symbol>`).join("");
+  document.body.insertAdjacentHTML("afterbegin",`<svg aria-hidden="true" width="0" height="0" style="position:absolute;pointer-events:none"><defs>${defs}</defs></svg>`);
+  const art=(id,cls="")=>`<svg aria-hidden="true" viewBox="0 0 ${visual.pictures[id].w} ${visual.pictures[id].h}" preserveAspectRatio="xMidYMid slice" class="art ${cls}"><use href="#pic-${h(id)}"/></svg>`;
+  const imageAt=(id,x,y,w,hgt=w)=>`<use href="#pic-${h(id)}" x="${x}" y="${y}" width="${w}" height="${hgt}"/>`;
+  const pressed=(on)=>`aria-pressed="${on}"`;
+  function thought() {
+    const t=task(), ok=picked===t.answer;
+    const corner=scene.type==="Check"?t.images[0]:"compass";
+    return `<section class="thinking">
+      <div class="between"><div class="row">${art(corner)}<strong>想一想</strong></div><small>不计入做题次数</small></div>
+      <p>${h(t.prompt)}</p>
+      <div class="pick">${t.choices.map((label,i)=>{
+        const yes=picked!==-1 && i===t.answer, no=picked===i && !yes;
+        return button("case",i,`<span>${yes?icon("check"):no?icon("close"):i===0?"A":"B"}</span>${h(label)}`,
+          yes?"yes":no?"no":"",pressed(picked===i));
+      }).join("")}</div>
+      <div class="why" aria-live="polite">${picked>=0?`<strong>${ok?"对了。":"再想一步："}</strong>${h(t.why)}`:""}</div>
+      </section>`;
+  }
+  function trade() {
+    const sale=focus===1;
+    const money=sale?"98 元":"100 元", payer=sale?"买家小周":"认购人小林", payee=sale?"卖家小林":"发行企业";
+    const summary=sale?"小林收到 98 元":"企业收到 100 元";
+    const reason=sale?"小林把原来的债券卖给小周。这次买卖没有发行新债，企业不再收款。":
+      "小林认购新发行的债券，钱进了企业。企业融资，小林拥有债权。";
+    const skin="#074b55", rust="#983f0c";
+    const txt=(str,x,y,size,ink=skin)=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="750" text-anchor="middle" fill="${ink}">${h(str)}</text>`;
+    const chip=(str,x,w,light="#f8fffa",ink=skin)=>`<rect rx="12" x="${x-w/2}" y="149" width="${w}" height="24" fill="${light}"/>${txt(str,x,166,13,ink)}`;
+    const arrow=(d,ink)=>`<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="#ffffffc7" stroke-width="5.8" d="${d}"/><path stroke="${ink}" stroke-width="3" d="${d}"/></g>`;
+    const token=(id,y)=>`<g class="token ${id}"><circle cx="180" cy="${y}" r="18" fill="#fffdf4"/>${imageAt(id,165,y-15,30)}</g>`;
+    return `<div class="voyage-bar between">
+      <div class="switch-stage">${["首次发行","二级转手"].map((t,i)=>button("focus",i,t,focus===i?"current":"",pressed(focus===i))).join("")}</div>
+      ${button("play","",icon("repeat")+"重播","textbtn")}</div>
+      <svg viewBox="0 0 360 206" class="harbor ${live?"play":""}" role="img" aria-label="${payer}付${money}给${payee}，${payee}将 1 张债券交给${payer}。">
+        ${imageAt("harbor",0,0,360,206)}
+        ${imageAt(sale?"buyer":"investor",3,35,110)}
+        ${imageAt(sale?"investor":"issuer",247,35,110)}
+        ${arrow("M106 75Q180 27 254 75 M250 61L254 75 240 77",skin)}
+        ${arrow("M254 103Q180 151 106 103 M120 101L106 103 110 117",rust)}
+        ${txt(money,180,25,17)}
+        ${chip(payer,58,87)}${chip(payee,302,87)}
+        ${chip("1 张债券",180,77,"#fff2d8",rust)}
+        ${token("coins",51)}${token("certificate",127)}
+      </svg>
+      <div class="explain" aria-live="polite">
+        <div class="between"><h3>${summary}</h3><small>示例价格，不计利息与费用</small></div>
+        <p>${reason}</p>
+      </div>`;
+  }
+  function compare() {
+    const special=uid()==="3/1.1", nodes=scene.nodes, images=task().images;
+    const values=special?[
+      ["issuer","非上市股权",["股东权益","分红与退出价差","退出时点通常不确定","需要寻找买方与议价"][focus]],
+      ["certificate","贷款",["对借款人的债权","按约收取本息","通常有约定到期日","转让也受合同及规则限制"][focus]]
+    ]:pair.map(i=>[images[i],nodes[i].label,nodes[i].text]);
+    const lenses=nodes.map((n,i)=>{
+      const on=special?focus===i:pair.includes(i);
+      return button(special?"focus":"pair",i,(special?"":art(images[i]))+h(n.label),
+        on?(special||pair[0]===i?"current":"gold"):"",pressed(on));
+    }).join("");
+    return `<div class="lens">
+      ${special?`<div class="switch-stage">${lenses}</div>`:""}
+      <div class="two-sides">
+        ${values.map(([image,title,detail],i)=>button("toggle",i,`${art(image)}<b>${h(title)}</b><span>${toggles.has(i)?"点击揭晓":h(detail)}</span>`,
+          "side",pressed(toggles.has(i)))).join("")}
+        <span class="versus">VS</span>
+      </div>
+      <small>点击图案遮住解释，${special?"切换上方维度试着复述。":"点击下方项目换一组对照。"}</small>
+      ${special?"":`<div class="pair-options">${lenses}</div>`}
+    </div>`;
+  }
+  function checkpoints() {
+    return `<div class="checklist">
+    <div class="between"><h3>核对思路</h3><small>已核对 ${toggles.size} / ${scene.nodes.length} 步</small></div>
+    ${scene.nodes.map((n,i)=>button("toggle",i,`${art(task().images[i])}<div><b>${i+1}.　${h(n.label)}</b>
+        <p>${h(n.text)}</p></div><span>${toggles.has(i)?icon("check"):""}</span>`,
+      toggles.has(i)?"chosen":"",`role="checkbox" aria-checked="${toggles.has(i)}"`)).join("")}</div>`;
+  }
+  function illustratePath() {
+    const list=scene.nodes, images=task().images;
+    const footer=`<div class="explain row" aria-live="polite">
+       <div><strong class="brand">${focus+1} / ${list.length}　${h(list[focus].label)}</strong>
+       <p>${h(list[focus].text)}</p></div>${tool("focus","next","下一个节点",(focus+1)%list.length)}</div>`;
+    const nodes=list.map((n,i)=>button("focus",i,`<span>${art(images[i])}</span><b>${h(n.label)}</b>`,
+       "node"+(focus===i?" chosen":""),pressed(focus===i))).join("");
+    if (scene.type==="Roles"){
+      const lines=list.length===3?"M25 21Q25 50 50 50Q75 50 75 21M50 50V79":
+        "M25 21Q25 50 50 50Q75 50 75 21 M25 79Q25 50 50 50Q75 50 75 79";
+      return `<div class="constellation">
+        <svg aria-hidden="true" class="lines" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${lines}" vector-effect="non-scaling-stroke"/></svg>
+        ${nodes}<b class="axis">${h(scene.title)}</b></div>${footer}`;
+    }
+    if (scene.type==="Time"){
+      return `<div class="timeline">
+        <div class="mile">${art(images[focus])}<div><small>${uid()==="1/2.3"?"行业里程碑":"阶段 "+(focus+1)}</small>
+          <h3>${h(list[focus].label)}</h3></div></div>
+        <div class="events">${list.map((n,i)=>button("focus",i,`<i></i><b>${h(n.label)}</b>`,
+          "event "+(focus>i?"passed":focus===i?"here":""),pressed(focus===i))).join("")}</div>
+        </div>${footer}`;
+    }
+    const track=list.length===3?"M16.66 36C33 36 33 64 50 64S66 36 83.33 36":
+      "M12.5 36C25 36 25 64 37.5 64S50 36 62.5 36S75 64 87.5 64";
+    return `<div class="voyage">
+      ${art("harbor","coast")}
+      <svg class="lines" role="presentation" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <path d="${track}" vector-effect="non-scaling-stroke"/>
+      </svg>${nodes}</div>${footer}`;
+  }
   function mapGraphic() {
     const list=scene.nodes;
     if(read) return `<div class="reading-path">${list.map((n,i)=>`<p>${i+1}. <strong>${h(n.label)}</strong>：${h(n.text)}${/[。！？]$/.test(n.text)?'':'。'}</p>`).join("")}
       ${inSection(scene).map(c=>`<details><summary>${h(c.code)} · ${h(c.title)}</summary><p><b>${h(c.question)}</b></p><p>${h(c.answer)}</p></details>`).join("")}</div>`;
-    const colors=["soft","mint","cream","lilac"];
-    let html="";
-    if(scene.type==="Time"){
-      html=`<div class="timeline">${list.map(n=>`<div class="event"><span class="dot"></span><div><b>${h(n.label)}</b><p>${h(n.text)}</p></div></div>`).join("")}</div>`;
-    } else if(scene.type==="Compare"){
-      html=`<div class="compare">${list.map((n,i)=>button("toggle",i,`<b>${h(n.label)}</b><p>${toggles.has(i)?"点击揭晓":h(n.text)}</p>`,colors[i],`aria-pressed="${toggles.has(i)}"`)).join("")}</div><small>点击任意一格遮住要点，再用自己的话说出区别。</small>`;
-    } else if(scene.type==="Check"){
-      html=`<div class="checkpoint">${list.map((n,i)=>button("toggle",i,`<span>${toggles.has(i)?icon("check"):i+1}</span><div><b>${h(n.label)}</b><p>${h(n.text)}</p></div>`,toggles.has(i)?"chosen":"",`role="checkbox" aria-checked="${toggles.has(i)}"`)).join("")}<small>已核对 ${toggles.size} / ${list.length} 个判断环节。此处勾选不记为自评。</small></div>`;
-    } else {
-      const flow=scene.type==="Flow",three=list.length===3;
-      const lines=three?"M24 25V35H76V25M50 35V75":"M24 25V35H76V25M50 35V65M24 75V65H76V75";
-      const connectors=flow?(three?"":icon("next","arr a")+icon("next","arr b")+icon("next","arr c")):
-        `<svg class="connector" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${lines}" vector-effect="non-scaling-stroke"/></svg><span class="axis">${h(scene.title)}</span>`;
-      html=`<div class="${flow?"flow":"roles"} ${three?"three":""}">
-        ${list.map((n,i)=>button("focus",i,`<span class="node-index num">0${i+1}</span><b>${h(n.label)}</b>`,"node "+(focus===i?"chosen":""),`aria-pressed="${focus===i}"`)).join("")}${connectors}
-      </div><div class="focus-detail"><div class="between"><strong class="brand">${focus+1} / ${list.length}　${h(list[focus].label)}</strong>${tool("focus","next","下一个节点",(focus+1)%list.length)}</div>
-      <p aria-live="polite">${h(list[focus].text)}</p></div>`;
-    }
-    return `<div class="board">${html}</div>`;
+    const graphic=uid()==="1/1.1"?trade():scene.type==="Compare"?compare():
+        scene.type==="Check"?checkpoints():illustratePath();
+    live=false;
+    return scene.type==="Check"?thought()+graphic:graphic+thought();
   }
   function voteButtons(label) {
     return `<div class="vote">${button("vote","0","还没想起","secondary")}${button("vote","1","能说清","primary")}</div><small>${label}</small>`;
@@ -181,20 +282,20 @@
     const experiments=Array.from(new Set(list.filter(c=>c.experiment).map(c=>c.experiment)));
     const arrows=tool("offset","prev","上一节",-1,"",index===0?"disabled":"")+tool("offset","next","下一节",1,"",index===book.diagrams.length-1?"disabled":"");
     return `<div class="headline between">
-      <div><small>第 ${chapter().number} 章　${h(chapter().label)}</small><h1>${h(scene.section)}　${h(scene.title)}</h1></div>
+      <div><small>第 ${chapter().number} 章　${h(chapter().label)}　/　${h(scene.label)}</small><h1>${h(scene.section)}　${h(scene.title)}</h1></div>
       <div class="row"><small class="next-label">${index+1} / ${book.diagrams.length}</small>${arrows}</div>
       </div>
       <div class="grid">
         <div class="stack">
           <article class="card diagram">
             <div class="intro"><div class="between">
-              ${flag(scene.label,scene.type==="Time"?"lilac":"soft")}
-              <div class="toggle">${button("reading","0","图解",read?"":"on",`aria-pressed="${!read}"`)}${button("reading","1","顺序阅读",read?"on":"",`aria-pressed="${read}"`)}</div>
-            </div><h2>${h(scene.focus)}</h2></div>
+              <h2>${h(scene.focus)}</h2>
+              <div class="toggle">${button("reading","0","图解",read?"":"on",pressed(!read))}${button("reading","1","顺序阅读",read?"on":"",pressed(read))}</div>
+            </div></div>
             <div id="visual">${mapGraphic()}</div>
           </article>
-          ${experiments.map(id=>button("lab",id,`<span class="tile mint">${icon("lab")}</span><div><small>图解实验 · 滑动参数</small><b>${h(labs.get(id).title)}</b></div>${icon("next")}`,"card jump")).join("")}
-          ${button("section",linked.section,`<span class="tile soft">${icon("map")}</span><div><small>串起来学</small><b>${linked.section}　${h(linked.title)}</b><small>${h(linked.focus)}</small></div>${icon("chevron")}`,"card jump")}
+          ${experiments.map(id=>button("lab",id,`${art("chart")}<div><small>图解实验 · 滑动参数</small><b>${h(labs.get(id).title)}</b></div>${icon("next")}`,"card jump")).join("")}
+          ${button("section",linked.section,`${art("sail")}<div><small>串起来学</small><b>${linked.section}　${h(linked.title)}</b><small>${h(linked.focus)}</small></div>${icon("chevron")}`,"card jump")}
           <div class="between flex-small">${source("协会考纲（PDF）",book.source)}${button("begin","section","本节回忆 · "+Math.min(list.length,5)+" 张","secondary")}</div>
         </div>
         <div class="stack">${cue()}${cueList(list)}</div>
@@ -203,57 +304,88 @@
 
 
   const fmt=StudyEngine.fmt;
-  const swatches=["#5260df","#16a689","#e9993b","#9567d5"];
+  const labIcons={"UnitValue":"fund","Exposure":"shield","PriceEarnings":"issuer","Weight":"scales","Units":"certificate","Redemption":"coins","Equity":"bank","Discount":"clock","Ownership":"partners","Timing":"calendar","Returns":"chart","Waterfall":"ledger"};
+  const swatches=["#027572","#ec9b35","#527fbd","#215661"];
+  const unitText=(k,n)=>fmt(n/k.scale)+k.unit;
+  function splitRing(points,spec) {
+    const total=points.reduce((s,n)=>s+n,0);
+    let angle=0;
+    const segments=points.map((n,i)=>{
+      if(!n||!total)return "";
+      const span=100*n/total;
+      const path=`<circle cx="60" cy="60" r="49" pathLength="100" stroke="${swatches[i]}" stroke-width="15"
+        fill="none" stroke-dasharray="${span} ${100-span}" stroke-dashoffset="${-angle}" transform="rotate(-90 60 60)"/>`;
+      angle+=span;
+      return path;
+    });
+    const legend=points.map((n,i)=>`<div><i style="background:${swatches[i]}"></i>${h(spec.labels[i])}
+      <strong>${fmt(n)}${h(spec.unit)}</strong></div>`).join("");
+    return `<div class="plot break-down">
+      <svg viewBox="0 0 120 120" class="donut" aria-hidden="true">
+        <circle cx="60" cy="60" r="49" fill="none" stroke="var(--edge)" stroke-width="15"/>
+        ${segments.join("")}${imageAt(labIcons[lab.id],31,31,58)}
+      </svg>
+      <div class="break-keys">${legend}${total?"":"<small>各部分均为 0，暂无占比。</small>"}</div>
+    </div>`;
+  }
   function plot(result) {
     const spec=lab.presets[0].reading.plot;
     const {points,focus:i}=result;
-    const leg=(label,value,j)=>`<span><i style="background:${swatches[j]}"></i>${h(label)} <b>${fmt(value)}${h(spec.unit)}</b></span>`;
-    if (spec.type==="parts") {
-      const total=points.reduce((s,n)=>s+n,0);
-      return `<div class="plot">
-        <div class="plot-parts" aria-hidden="true">${points.map((n,j)=>`<i style="background:${swatches[j]};width:${total?100*n/total:0}%"></i>`).join("")}</div>
-        <div class="plot-legend">${points.map((n,j)=>leg(spec.labels[j],n,j)).join("")}</div>
-        ${total?"":"<small>各部分均为 0，暂无占比。</small>"}
-      </div>`;
-    }
-    const svg=body=>`<svg aria-hidden="true" class="chart-svg" viewBox="0 0 492 163" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
-    const line=(x1,y1,x2,y2,dash="")=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-opacity=".44" stroke-width="1.3" stroke-dasharray="${dash||"none"}"/>`;
+    if(spec.type==="parts")return splitRing(points,spec);
+    const svg=body=>`<svg aria-hidden="true" class="chart-svg" viewBox="0 0 502 178" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
+    const line=(x1,y1,x2,y2,dash="")=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-opacity="${dash ? .32 : .51}" stroke-width="1" stroke-dasharray="${dash||"none"}"/>`;
+    const label=(pos,y,value,where="middle")=>`<text x="${pos}" y="${y}" text-anchor="${where}" font-size="13" font-weight="600" fill="var(--muted)">${h(value)}</text>`;
     const scale=numbers=>{
-      const min=Math.min(...numbers,0),max=Math.max(...numbers,0);
-      return n=>max===min?80:145-130*(n-min)/(max-min);
+      const low=Math.min(...numbers,0),high=Math.max(...numbers,0);
+      const y=n=>high===low?76:143-126*(n-low)/(high-low);
+      const axis=(high===low?[0]:[low,(low+high)/2,high]).map(n=>
+        label(55,y(n)+4,fmt(n)+spec.unit,"end")+line(66,y(n),489,y(n),n?"4 5":"")).join("");
+      return {y,axis};
     };
     if (spec.type==="bridge") {
       const [a,b,,d]=points;
       const spans=[[0,a],[a,a+b],[a+b,d],[0,d]];
-      const y=scale(spans.flat());
+      const {y,axis}=scale(spans.flat());
       const body=spans.map(([start,stop],j)=>{
-        const x=18+120*j;
-        return `<rect x="${x}" y="${Math.min(y(start),y(stop))}" width="91" height="${Math.abs(y(start)-y(stop))}" rx="6" fill="${swatches[j]}"/>`+
-          (j<3?line(x+91,y(stop),x+120,y(stop),"4 4"):"");
+        const x=79+104*j;
+        const fill=points[j]<0?"var(--rose)":swatches[j];
+        return `<rect x="${x}" y="${Math.min(y(start),y(stop))}" width="76" height="${Math.abs(y(start)-y(stop))}" rx="5" fill="${fill}"/>`+
+          (j<3?line(x+76,y(stop),x+104,y(stop),"4 3"):"")+label(x+38,167,spec.labels[j]);
       }).join("");
-      return `<div class="plot">${svg(line(3,y(0),490,y(0))+body)}
-        <div class="plot-legend">${points.map((n,j)=>leg(spec.labels[j],n,j)).join("")}</div></div>`;
+      return `<div class="plot">${svg(axis+body)}
+        <div class="plot-legend">${points.map((n,j)=>`<span>${h(spec.labels[j])}<b>${fmt(n)}${h(spec.unit)}</b></span>`).join("")}</div></div>`;
     }
-    const last=points.length-1, x=j=>12+468*j/last;
-    const y=scale(points);
+    const last=points.length-1, x=j=>69+416*j/last;
+    const {y,axis}=scale(points);
     const stroke=points.map((n,j)=>x(j)+","+y(n)).join(" ");
-    const view=svg(line(0,y(0),492,y(0))+line(x(i),8,x(i),152,"5 4")+
-      `<polygon points="12,${y(0)} ${stroke} 480,${y(0)}" fill="var(--brand)" opacity=".09"/>
-       <polyline points="${stroke}" fill="none" stroke="var(--brand)" stroke-width="3.2" stroke-linejoin="round"/>
-       ${points.map((n,j)=>`<circle cx="${x(j)}" cy="${y(n)}" r="${i===j?7:3}" stroke="var(--card)" stroke-width="${i===j?3:1}" fill="var(--brand)"/>`).join("")}`);
+    const color=points[i]<0?"var(--rose)":"var(--brand)";
     const tag=j=>`${j+spec.first} ${h(spec.xUnit)} · ${fmt(points[j])}${h(spec.unit)}`;
-    return `<div class="plot"><div class="between"><small>横轴：${h(spec.xLabel)}</small><b class="brand">当前 ${tag(i)}</b></div>
-      ${view}<div class="plot-axis"><span>${tag(0)}</span><span>${tag(last)}</span></div>
-      <details><summary>逐点读数</summary><ol>${points.map((n,j)=>`<li>${j===i?"当前：":""}${tag(j)}</li>`).join("")}</ol></details>
+    const view=svg(axis+line(x(i),9,x(i),151,"5 4")+
+      `<defs><linearGradient id="wave" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${color}" stop-opacity=".22"/><stop offset="1" stop-color="${color}" stop-opacity=".03"/></linearGradient></defs>
+      <polygon points="69,${y(0)} ${stroke} 485,${y(0)}" fill="url(#wave)"/>
+      <polyline points="${stroke}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="${x(i)}" cy="${y(points[i])}" r="12" fill="${color}" opacity=".2"/>
+      ${points.map((n,j)=>`<circle cx="${x(j)}" cy="${y(n)}" r="${i===j?7:3.4}" stroke="var(--card)" stroke-width="${i===j?2:1.3}" fill="${color}"/>`+
+        ((j===0||j===last||((j+1)%(last<12?2:6)===0&&j>1))?label(x(j),166,(j+spec.first)+spec.xUnit):"")+
+        `<rect data-point="${j}" x="${x(j)-208/last}" y="6" width="${416/last}" height="146" fill="transparent" style="cursor:pointer"><title>${tag(j)}</title></rect>`).join("")}`);
+    const arrow=lab.id==="Timing"?`<div class="money-story">
+      <div><small>今天投入</small><b>100 万</b></div>
+      <div class="flow-duration"><strong>${ticks[1]} 年</strong>
+        <div>${Array.from({length:ticks[1]},()=>"<i></i>").join("")}<span>›</span></div></div>
+      <div><small>到期收回</small><b>${ticks[0]} 万</b></div>
+      </div>`:"";
+    return `<div class="plot">${arrow}
+      <div class="between"><small>点曲线切换${h(spec.xLabel)}</small><b style="color:${color}">当前 ${tag(i)}</b></div>
+      ${view}
+      <details><summary>逐点读数</summary><div class="read-points">${points.map((n,j)=>button("point",j,tag(j),j===i?"secondary":"",pressed(j===i))).join("")}</div></details>
     </div>`;
   }
-  const unitText=(k,n)=>fmt(n/k.scale)+k.unit;
   function labReport() {
     const result=StudyEngine.calculate(lab,ticks);
     $("#lab-report").innerHTML=`
       <div class="between lab-head">
-        <div><small>${h(lab.presets[0].reading.label)}</small><div class="lab-result" role="status">${h(result.value)}</div></div>
-        <div class="calc">${h(result.formula)}</div>
+        <div><small>${h(lab.presets[0].reading.label)}</small><div class="lab-result${result.value.startsWith("-")?" loss":""}" role="status">${h(result.value)}</div></div>
+        ${art(lab.id==="Timing"?"clock":labIcons[lab.id])}<div class="calc">${h(result.formula)}</div>
       </div>
       ${plot(result)}
       <div class="guide"><strong>怎么理解</strong><p>${h(result.meaning)}</p></div>`;
@@ -275,7 +407,7 @@
         ${button("preset","0",icon("repeat")+"重置","secondary")}</div>
       <div class="labgrid">
         <nav class="card labnav" aria-label="实验场景">
-          ${bookLabs().map((l,i)=>button("lab",l.id,`<span class="num">${String(i+1).padStart(2,"0")}</span>
+          ${bookLabs().map((l,i)=>button("lab",l.id,`${art(labIcons[l.id])}
             <div><b>${h(l.title)}</b><small>${h(l.presets[0].reading.label)}</small></div>`,
             "lab-link "+(l===lab?"active":""),l===lab?'aria-current="step"':"")).join("")}
         </nav>
@@ -454,7 +586,7 @@
     card=c;
     scene=book.diagrams.find(s=>s.section===card.section);
     last[book.id]=c.code;
-    focus=0;toggles.clear();revealed=false;rated=false;openNote=drafts.has(c.id);
+    focus=0;picked=-1;pair=[0,1];live=false;toggles.clear();revealed=false;rated=false;openNote=drafts.has(c.id);
     mode="map";
     save();
   }
@@ -509,6 +641,16 @@
         else mode=value;
         break;
       case "lab":openLab(labs.get(value));break;
+      case "point": {
+        const spec=lab.presets[0].reading.plot, n=Number(value);
+        const axis={Timing:1,Discount:2,PriceEarnings:0}[lab.id];
+        if (axis==null || !Number.isInteger(n) || n<0 || n>=spec.points.length)return;
+        const open=$("#lab-report details")?.open;
+        ticks[axis]=n+spec.first;
+        labReport();
+        if(open){$("#lab-report details").open=true; $("button[data-a=point][aria-pressed=true]")?.focus({preventScroll:true})}
+        return;
+      }
       case "preset":
         ticks=[...lab.presets[Number(value)].ticks];labReport();return;
       case "search":mode="library";query="";filter="全部";target="#find";break;
@@ -521,12 +663,24 @@
         document.documentElement.dataset.tone=dark?"dark":"light";
         topbar();return;
       case "toggle":
-      case "focus": {
+      case "focus":
+      case "pair":
+      case "play":
+      case "case": {
         const i=Number(value);
-        if(action==="focus")focus=i;
+        if (action==="focus") {
+          focus=i;
+          live=true;
+          if(scene.type==="Compare")toggles.clear();
+        } else if (action==="pair") {
+          if(i===pair[1])pair.reverse();
+          else if(i!==pair[0])pair=[pair[1],i];
+          toggles.clear();
+        } else if (action==="play")live=true;
+        else if (action==="case")picked=i;
         else if(toggles.has(i))toggles.delete(i);else toggles.add(i);
         $("#visual").innerHTML=mapGraphic();
-        $(`#visual [data-a="${action}"][data-v="${i}"]`)?.focus({preventScroll:true});
+        $(`#visual [data-a="${action}"][data-v="${value}"]`)?.focus({preventScroll:true});
         return;
       }
       case "reading":read=value==="1";save();scroll=false;break;
@@ -560,6 +714,8 @@
     else if (scroll && target!=="#my-note")window.scrollTo(0,0);
   }
   document.addEventListener("click",event=>{
+    const point=event.target.closest("[data-point]");
+    if(point)return dispatch("point",point.dataset.point);
     const b=event.target.closest("button[data-a]");
     if(b && !b.disabled)dispatch(b.dataset.a,b.dataset.v);
   });

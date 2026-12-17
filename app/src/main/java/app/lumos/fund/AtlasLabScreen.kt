@@ -26,6 +26,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.abs
@@ -45,6 +49,8 @@ import kotlin.math.roundToInt
             Group {
                 Column(Modifier.fillMaxWidth().clickable { desk.go(AtlasPage.Experiment(lab)) }.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Illustration(lab.pictureName, Modifier.size(44.dp))
+                        Spacer(Modifier.width(12.dp))
                         Text(lab.title, Modifier.weight(1f), fontSize = 18.sp, lineHeight = 26.sp,
                             color = Ink, fontWeight = FontWeight.SemiBold)
                         Icon(StudyIcons.arrowUpRight, null, Modifier.padding(start = 7.dp).size(20.dp), tint = Pine)
@@ -73,20 +79,8 @@ import kotlin.math.roundToInt
         TextButton(onClick = { ticks = spec.start.toIntArray() }) { Text("重置") }
     }
     LazyColumn(state = scroll, contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Column(Modifier.fillMaxWidth().background(Wash, cardShape).padding(16.dp)) {
-                Text(lab.prompt, fontSize = 16.sp, lineHeight = 24.sp, color = Ink, fontWeight = FontWeight.SemiBold,
-                    style = LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading))
-                Spacer(Modifier.height(10.dp))
-                Hint(result.label, color = Pine)
-                Text(result.value, color = Pine, fontSize = 29.sp, lineHeight = 38.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = (-.4).sp)
-                Spacer(Modifier.height(9.dp))
-                Chart(result.plot)
-                Spacer(Modifier.height(10.dp))
-                SelectionContainer { Text(result.formula, color = Ink, fontSize = 15.sp, lineHeight = 23.sp) }
-            }
-        }
+        item { Heading(lab.prompt, 19) }
+        item { ResultFigure(lab, result, ticks) }
         item {
             val choices = listOf(LabPreset("初始值", spec.start)) + spec.presets
             ChipRail(choices.map { it.label }, choices.indexOfFirst { it.values == ticks.toList() }) { i ->
@@ -144,15 +138,209 @@ import kotlin.math.roundToInt
     }
 }
 
+private val AtlasLab.pictureName get() = when (this) {
+    AtlasLab.UnitValue -> "fund"
+    AtlasLab.Exposure -> "shield"
+    AtlasLab.PriceEarnings -> "issuer"
+    AtlasLab.Weight -> "scales"
+    AtlasLab.Units -> "certificate"
+    AtlasLab.Redemption -> "coins"
+    AtlasLab.Equity -> "bank"
+    AtlasLab.Discount -> "clock"
+    AtlasLab.Ownership -> "partners"
+    AtlasLab.Timing -> "calendar"
+    AtlasLab.Returns -> "chart"
+    AtlasLab.Waterfall -> "ledger"
+}
+
+@Composable private fun ResultFigure(lab: AtlasLab, result: LabResult, ticks: IntArray) {
+    val loss = result.value.startsWith('-')
+    val accent = if (loss) Coral else Pine
+    val surface = if (loss) Peach else Mist
+    Column(Modifier.fillMaxWidth().clip(cardShape).background(SurfaceBase).border(1.dp, Line, cardShape)) {
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(surface, Wash)))
+            .padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Hint(result.label, color = accent)
+                Text(result.value, color = accent, fontSize = 32.sp, lineHeight = 41.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = (-.5).sp)
+            }
+            Illustration(if (lab == AtlasLab.Timing) "clock" else lab.pictureName, Modifier.size(63.dp))
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 13.dp)) {
+            if (lab == AtlasLab.Timing) {
+                CashJourney(ticks[0], ticks[1])
+                Spacer(Modifier.height(12.dp))
+            }
+            Chart(result.plot)
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = Line)
+            Spacer(Modifier.height(9.dp))
+            SelectionContainer {
+                Text(result.formula, color = Ink, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable private fun CashJourney(amount: Int, years: Int) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        @Composable fun balance(label: String, value: String, align: Alignment.Horizontal) {
+            Column(horizontalAlignment = align) {
+                Hint(label)
+                Text(value, color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp)
+            }
+        }
+        balance("今天投入", "100 万", Alignment.Start)
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Hint("$years 年", color = Pine)
+            val ink = Pine
+            Canvas(Modifier.fillMaxWidth().height(15.dp)) {
+                val end = Offset(size.width - 2.dp.toPx(), center.y)
+                drawLine(ink.copy(.7f), Offset(0f, center.y), end, 1.6.dp.toPx(), StrokeCap.Round)
+                val a = 4.dp.toPx()
+                drawLine(ink, end, end - Offset(a, a), 1.6.dp.toPx(), StrokeCap.Round)
+                drawLine(ink, end, end - Offset(a, -a), 1.6.dp.toPx(), StrokeCap.Round)
+                for (i in 0 until years) {
+                    drawCircle(ink, 2.6.dp.toPx(), Offset(size.width * i / years, center.y))
+                }
+            }
+        }
+        balance("到期收回", "$amount 万", Alignment.End)
+    }
+}
+
+@Composable private fun Breakdown(
+    plot: AtlasPlot.Parts, colors: List<Color>, descriptor: Modifier
+) {
+    val total = plot.points.sum()
+    val base = Line
+    val small = compactStudyWidth()
+    val size = if (small) 88.dp else 110.dp
+    @Composable fun donut() {
+        Box(Modifier.size(size).then(descriptor), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize().padding(8.dp)) {
+                val pen = Stroke(14.dp.toPx())
+                drawArc(base, 0f, 360f, false, style = pen)
+                if (total <= 0) return@Canvas
+                var start = -90f
+                plot.points.forEachIndexed { i, amount ->
+                    val sweep = (amount * 360.0 / total).toFloat()
+                    if (sweep > 0) drawArc(colors[i], start, sweep, false, style = pen)
+                    start += sweep
+                }
+            }
+            Illustration(when {
+                plot.labels.first().startsWith("DPI") -> "chart"
+                plot.labels.first() == "新投资人" -> "partners"
+                plot.unit == "%" -> "scales"
+                else -> "coins"
+            }, Modifier.size(size * .47f))
+        }
+    }
+    @Composable fun keyList() {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            plot.legend.forEachIndexed { i, label ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).background(colors[i], CircleShape))
+                    Text(label, Modifier.padding(start = 8.dp), color = Ink, fontSize = 14.sp, lineHeight = 21.sp)
+                }
+            }
+            if (total == 0.0) Hint("各部分均为 0，暂无占比。")
+        }
+    }
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)) { donut(); keyList() }
+    } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        donut()
+        Spacer(Modifier.width(15.dp))
+        Box(Modifier.weight(1f)) { keyList() }
+    }
+}
+
+@Composable private fun CurveChart(plot: AtlasPlot.Curve, descriptor: Modifier, miniature: Boolean) {
+    val points = plot.points
+    val base = Line
+    val accent = if (points[plot.focus] < 0.0) Coral else Pine
+    val muted = Muted
+    val surface = SurfaceBase
+    val text = rememberTextMeasurer()
+    val low = minOf(0.0, points.min())
+    val high = maxOf(0.0, points.max())
+    val span = high - low
+    val numb = remember(high, low, plot.unit) {
+        listOf(high, (high + low) / 2.0, low).map { it.display() + plot.unit }
+    }
+    Canvas(Modifier.fillMaxWidth().height(if (miniature) 50.dp else 126.dp)
+        .padding(horizontal = 3.dp, vertical = if (miniature) 5.dp else 12.dp).then(descriptor)) {
+        val labels = if (miniature) emptyList() else numb.map {
+            text.measure(it, style = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp,
+                color = muted, fontFamily = FontFamily.SansSerif), maxLines = 1)
+        }
+        val left = ((labels.maxOfOrNull { it.size.width } ?: 0) + 9.dp.toPx()).coerceAtMost(size.width * .47f)
+        val right = size.width - 6.dp.toPx()
+        val width = right - left
+        fun xy(i: Int, value: Double) = Offset(
+            left + width * i / points.lastIndex,
+            if (span < .000001) size.height / 2f else size.height * ((high - value) / span).toFloat()
+        )
+        val zero = xy(0, 0.0).y
+        for (j in 0..2) {
+            val y = size.height * j / 2
+            if (span < .000001 && j != 1) continue
+            drawLine(base, Offset(left, y), Offset(right, y), if (y == zero) 1.5.dp.toPx() else 1.dp.toPx())
+            if (!miniature) {
+                val label = labels[j]
+                drawText(label, topLeft = Offset(0f, y - label.size.height / 2f))
+            }
+        }
+        val area = Path().apply {
+            moveTo(left, zero)
+            points.forEachIndexed { i, v -> val p = xy(i, v); lineTo(p.x, p.y) }
+            lineTo(right, zero); close()
+        }
+        val shades = listOf(accent.copy(.23f), accent.copy(.025f))
+        drawPath(area, Brush.verticalGradient(if (low < 0) shades.reversed() else shades))
+        val point = xy(plot.focus, points[plot.focus])
+        drawLine(accent.copy(.6f), point.copy(y = 0f), point.copy(y = size.height), 1.3.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
+        points.forEachIndexed { i, value ->
+            val p = xy(i, value)
+            if (i > 0) drawLine(accent, xy(i - 1, points[i - 1]), p, 2.4.dp.toPx(), StrokeCap.Round)
+        }
+        points.forEachIndexed { i, value ->
+            val p = xy(i, value)
+            if (i == plot.focus) {
+                drawCircle(accent.copy(.18f), 9.dp.toPx(), p)
+                drawCircle(surface, 6.5.dp.toPx(), p)
+                drawCircle(accent, 4.6.dp.toPx(), p)
+            } else if (points.size <= 12) {
+                drawCircle(accent, 2.8.dp.toPx(), p)
+                drawCircle(surface, 1.3.dp.toPx(), p)
+            }
+        }
+    }
+    if (!miniature) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Hint("${plot.first} ${plot.xUnit}")
+            SmallFlag(plot.tick(plot.focus), accent, if (low < 0) Peach else Mist)
+            Hint("${plot.first + points.lastIndex} ${plot.xUnit}")
+        }
+    }
+}
+
 @Composable private fun Chart(plot: AtlasPlot, miniature: Boolean = false) {
-    val colors = listOf(Pine, Good, Amber)
+    val colors = listOf(Pine, Color(0xffe4962e), if (isNight) Color(0xff92bdeb) else Color(0xff497ab0))
     val grey = Line
     val loss = Coral
     val descriptor = Modifier.semantics { contentDescription = plot.summary }
     when (plot) {
         is AtlasPlot.Parts -> {
+            if (!miniature) { Breakdown(plot, colors, descriptor); return }
             val total = plot.points.sum()
-            Canvas(Modifier.fillMaxWidth().height(if (miniature) 11.dp else 19.dp).clip(CircleShape)
+            Canvas(Modifier.fillMaxWidth().height(11.dp).clip(CircleShape)
                 .background(grey).then(descriptor)) {
                 if (total == 0.0) return@Canvas
                 var x = 0f
@@ -162,54 +350,8 @@ import kotlin.math.roundToInt
                     x += width
                 }
             }
-            if (!miniature) {
-                Spacer(Modifier.height(8.dp))
-                plot.legend.forEachIndexed { index, text ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(9.dp).background(colors[index], CircleShape))
-                        Text(text, Modifier.padding(start = 8.dp), color = Ink, fontSize = 14.sp, lineHeight = 21.sp)
-                    }
-                }
-            }
         }
-        is AtlasPlot.Curve -> {
-            val points = plot.points
-            Canvas(Modifier.fillMaxWidth().height(if (miniature) 42.dp else 84.dp)
-                .padding(horizontal = 7.dp, vertical = 6.dp).then(descriptor)) {
-                val low = minOf(0.0, points.min())
-                val high = maxOf(0.0, points.max())
-                val range = (high - low).takeIf { it > .000001 } ?: 1.0
-                fun xy(i: Int, value: Double) = Offset(
-                    size.width * i / points.lastIndex,
-                    if (high == low) size.height / 2f else size.height * ((high - value) / range).toFloat()
-                )
-                val zero = xy(0, 0.0).y
-                for (i in 0..2) {
-                    val y = size.height * i / 2f
-                    drawLine(grey, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                }
-                val tint = if (points[plot.focus] < 0.0) loss else colors.first()
-                val shaded = Path().apply {
-                    moveTo(0f, zero)
-                    points.forEachIndexed { i, v -> val p = xy(i, v); lineTo(p.x, p.y) }
-                    lineTo(size.width, zero); close()
-                }
-                drawPath(shaded, tint.copy(.10f))
-                points.forEachIndexed { i, value ->
-                    val p = xy(i, value)
-                    if (i > 0) drawLine(tint, xy(i - 1, points[i - 1]), p, 2.dp.toPx(), StrokeCap.Round)
-                    if (i == plot.focus) {
-                        drawLine(tint.copy(.55f), p, Offset(p.x, zero), 1.dp.toPx())
-                        drawCircle(tint.copy(.15f), 8.dp.toPx(), p)
-                    }
-                    drawCircle(tint, (if (i == plot.focus) 5.dp else 2.dp).toPx(), p)
-                }
-            }
-            if (!miniature) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Hint(plot.tick(0))
-                Hint(plot.tick(points.lastIndex))
-            }
-        }
+        is AtlasPlot.Curve -> CurveChart(plot, descriptor, miniature)
         is AtlasPlot.Bridge -> {
             val p = plot.points
             val starts = listOf(0.0, p[0], p[0] + p[1], 0.0)

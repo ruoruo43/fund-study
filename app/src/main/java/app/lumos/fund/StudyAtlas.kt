@@ -11,7 +11,7 @@ internal enum class Diagram(val label: String) {
 internal data class AtlasStop(val label: String, val text: String)
 internal data class AtlasScene(
     val code: String, val title: String, val kind: Diagram, val focus: String,
-    val stops: List<AtlasStop>, val related: String
+    val stops: List<AtlasStop>, val related: String, val course: Int
 ) {
     val chapter get() = code.substringBefore('.').toInt()
 }
@@ -131,7 +131,7 @@ internal object StudyAtlas {
                 require('：' in it) { "Missing label: $it" }
                 AtlasStop(it.substringBefore('：'), it.substringAfter('：'))
             }
-            AtlasScene(fields[0], fields[1], Diagram.valueOf(fields[2]), fields[3], steps, fields.last())
+            AtlasScene(fields[0], fields[1], Diagram.valueOf(fields[2]), fields[3], steps, fields.last(), course)
         }
         val byScene = scenes.associateBy { it.code }
         val codes = goals.map { it.code.substringBeforeLast('.') }.distinct()

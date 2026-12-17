@@ -53,6 +53,8 @@ import androidx.compose.ui.semantics.traversalIndex
             Group {
                 Column(Modifier.fillMaxWidth().clickable { desk.go(AtlasPage.Section(scene.code)) }.padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Illustration(scene.case.images.first(), Modifier.size(40.dp))
+                        Spacer(Modifier.width(11.dp))
                         Text("${scene.code}  ${scene.title}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
                             fontSize = 18.sp, lineHeight = 26.sp, color = Ink)
                         DiagramBadge(scene.kind)
@@ -97,15 +99,11 @@ import androidx.compose.ui.semantics.traversalIndex
     val related = book.sceneIndex.getValue(scene.related)
     val labs = cards.mapNotNull { it.lab }.distinct()
     Top("${scene.code}  ${scene.title}", back, "${Course.label(book.course)} · ${scene.kind.label}") {
+        TextButton(onClick = desk::toggleReading) { Text(if (desk.reading) "返回图解" else "顺序阅读", fontSize = 14.sp) }
         Tool(StudyIcons.layoutGrid, "回到学习地图") { desk.go(AtlasPage.Home) }
     }
     LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        item {
-            AtlasPicker(listOf(scene.kind.label, "顺序阅读"), if (desk.reading) 1 else 0) {
-                if ((it == 1) != desk.reading) desk.toggleReading()
-            }
-        }
-        item { Heading(scene.focus, 21) }
+        item { Heading(scene.focus, 22) }
         item {
             if (desk.reading) ReadingDiagram(scene, vm.readingSize)
             else SceneDiagram(scene, vm.readingSize)
@@ -162,180 +160,5 @@ import androidx.compose.ui.semantics.traversalIndex
             TextButton(onClick = { vm.atlas.go(AtlasPage.Cue(card.code)) }) { Text("自评与笔记") }
         }
         HorizontalDivider(color = Line)
-    }
-}
-
-@Composable internal fun SceneDiagram(scene: AtlasScene, size: Int) {
-    var selected by rememberSaveable { mutableIntStateOf(0) }
-    val stops = scene.stops
-    val kind = scene.kind
-    val narrow = compactStudyWidth()
-    when {
-        kind == Diagram.Check -> CheckPath(stops)
-        kind == Diagram.Time -> TimePath(stops)
-        kind == Diagram.Compare -> ComparePanels(stops, narrow)
-        else -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-            if (narrow || stops.size !in 3..4) {
-                stops.forEachIndexed { i, stop ->
-                    FocusStop(stop.label, i, i == selected, Modifier.fillMaxWidth()) { selected = i }
-                }
-            } else if (kind == Diagram.Roles) RoleTree(scene, selected) { selected = it }
-            else FlowPath(stops, selected) { selected = it }
-            val current = stops[selected]
-            Row(Modifier.fillMaxWidth().background(Wash, controlShape).padding(start = 15.dp, end = 3.dp,
-                top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Hint("${selected + 1} / ${stops.size}  ·  ${current.label}", color = Pine)
-                    Text(current.text, Modifier.padding(top = 4.dp), color = Ink, fontSize = size.sp,
-                        lineHeight = (size + 9).sp)
-                }
-                Tool(StudyIcons.arrowRight, "查看下一个节点", Pine) { selected = (selected + 1) % stops.size }
-            }
-        }
-    }
-}
-
-@Composable private fun FocusStop(label: String, index: Int, selected: Boolean, modifier: Modifier, choose: () -> Unit) {
-    Row(modifier.clip(controlShape).background(if (selected) Pine else Mist).heightIn(min = 53.dp)
-        .semantics { traversalIndex = index.toFloat() }.selectable(selected, role = Role.RadioButton, onClick = choose)
-        .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center) {
-        val color = if (selected) OnPine else Pine
-        Text("${index + 1}", fontSize = 13.sp, color = color, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(7.dp))
-        Text(label, color = color, fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable private fun FlowPath(stops: List<AtlasStop>, selected: Int, choose: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().selectableGroup().semantics { isTraversalGroup = true }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            FocusStop(stops[0].label, 0, selected == 0, Modifier.weight(1f)) { choose(0) }
-            Icon(StudyIcons.arrowRight, null, Modifier.size(32.dp).padding(5.dp), tint = Pine)
-            FocusStop(stops[1].label, 1, selected == 1, Modifier.weight(1f)) { choose(1) }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.width(32.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Icon(StudyIcons.arrowRight, null, Modifier.size(29.dp).rotate(90f).padding(4.dp), tint = Pine)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (stops.size == 4) {
-                FocusStop(stops[3].label, 3, selected == 3, Modifier.weight(1f)) { choose(3) }
-                Icon(StudyIcons.arrowLeft, null, Modifier.size(32.dp).padding(5.dp), tint = Pine)
-            }
-            FocusStop(stops[2].label, 2, selected == 2, Modifier.weight(1f)) { choose(2) }
-        }
-    }
-}
-
-@Composable private fun RoleTree(scene: AtlasScene, selected: Int, choose: (Int) -> Unit) {
-    val connector = Pine.copy(.5f)
-    Column(Modifier.fillMaxWidth().selectableGroup()) {
-        @Composable fun pair(indices: IntRange) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                indices.forEach { i ->
-                    FocusStop(scene.stops[i].label, i, i == selected, Modifier.weight(1f)) { choose(i) }
-                }
-            }
-        }
-        @Composable fun forks(up: Boolean, single: Boolean) {
-            Canvas(Modifier.fillMaxWidth().height(25.dp)) {
-                val w = size.width
-                val h = size.height
-                val start = if (up) 0f else h
-                val end = h - start
-                fun edge(a: Offset, b: Offset) = drawLine(connector, a, b, strokeWidth = 1.8.dp.toPx(), cap = StrokeCap.Round)
-                val mid = Offset(w / 2, h / 2)
-                if (!single) {
-                    listOf(.245f, .755f).forEach { x ->
-                        edge(Offset(w * x, start), Offset(w * x, h / 2))
-                        edge(Offset(w * x, h / 2), mid)
-                    }
-                } else edge(Offset(w / 2, start), mid)
-                edge(mid, Offset(w / 2, end))
-            }
-        }
-        pair(0..1)
-        forks(up = true, single = false)
-        Text(scene.title, Modifier.align(Alignment.CenterHorizontally).background(Sky, CircleShape)
-            .padding(horizontal = 21.dp, vertical = 8.dp), fontSize = 16.sp, color = Ocean, fontWeight = FontWeight.Bold)
-        forks(up = false, single = scene.stops.size == 3)
-        pair(2..scene.stops.lastIndex)
-    }
-}
-
-@Composable private fun ComparePanels(stops: List<AtlasStop>, narrow: Boolean) {
-    var concealed by rememberSaveable { mutableIntStateOf(0) }
-    val colors = listOf(Pine, Ocean, Good, Plum, Amber)
-    val bases = listOf(Mist, Sky, RightBg, lilac, cream)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        stops.indices.chunked(if (narrow) 1 else 2).forEach { group ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                group.forEach { i ->
-                    val hidden = (concealed and (1 shl i)) != 0
-                    val label = if (hidden) "显示要点" else "遮住要点"
-                    Column(Modifier.weight(1f).fillMaxHeight().clip(controlShape).background(bases[i])
-                        .clickable(onClickLabel = label) { concealed = concealed xor (1 shl i) }.padding(13.dp)) {
-                        Text(stops[i].label, fontSize = 17.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = colors[i])
-                        Spacer(Modifier.height(7.dp))
-                        Text(if (hidden) "轻触揭晓" else stops[i].text, fontSize = 15.sp, lineHeight = 23.sp,
-                            color = if (hidden) colors[i] else Ink)
-                    }
-                }
-            }
-        }
-        Hint("轻触任意一格遮住要点，先试着说出区别。")
-    }
-}
-
-@Composable private fun CheckPath(stops: List<AtlasStop>) {
-    var checked by rememberSaveable { mutableIntStateOf(0) }
-    Column {
-        stops.forEachIndexed { i, step ->
-            val on = (checked and (1 shl i)) != 0
-            Row(Modifier.fillMaxWidth().clip(controlShape).background(if (on) RightBg else Wash)
-                .toggleable(value = on, role = Role.Checkbox) { checked = checked xor (1 shl i) }
-                .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(33.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(25.dp).rotate(45f).background(if (on) Good else Mist, RoundedCornerShape(6.dp)))
-                    if (on) Icon(StudyIcons.check, null, Modifier.size(19.dp), tint = if (isNight) Color.Black else Color.White)
-                    else Text("${i + 1}", color = Pine, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
-                Spacer(Modifier.width(13.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(step.label, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 23.sp, color = Ink)
-                    Text(step.text, color = Muted, fontSize = 15.sp, lineHeight = 23.sp)
-                }
-            }
-            if (i != stops.lastIndex) Box(Modifier.padding(start = 30.dp).size(2.dp, 11.dp).background(Line))
-        }
-        Hint(if (checked.countOneBits() == stops.size) "路径核对完毕。试试不看提示，完整复述一遍。"
-            else "边想边勾选，核对判断顺序。勾选不计入自评。", Modifier.padding(top = 10.dp))
-    }
-}
-
-@Composable private fun TimePath(stops: List<AtlasStop>) {
-    val tint = Plum
-    val base = lilac
-    Column {
-        stops.forEachIndexed { index, stop ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                Canvas(Modifier.width(31.dp).fillMaxHeight()) {
-                    val dot = Offset(11.dp.toPx(), 15.dp.toPx())
-                    if (index > 0) drawLine(tint.copy(.4f), dot.copy(y = 0f), dot, 2.dp.toPx())
-                    if (index < stops.lastIndex) drawLine(tint.copy(.4f), dot, dot.copy(y = size.height), 2.dp.toPx())
-                    drawCircle(base, 10.dp.toPx(), dot)
-                    drawCircle(tint, 5.dp.toPx(), dot)
-                }
-                Column(Modifier.weight(1f).padding(bottom = 11.dp)) {
-                    Text(stop.label, color = Plum, fontSize = 17.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-                    Text(stop.text, color = Ink, fontSize = 16.sp, lineHeight = 24.sp)
-                }
-            }
-        }
     }
 }

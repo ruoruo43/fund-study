@@ -31,6 +31,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Shared destination. A fresh install can study without a private bundle or a network connection. */
 @Composable internal fun AtlasScreen(vm: StudyModel, standalone: Boolean = false) {
+    val reading = vm.atlas.reading && vm.atlas.page is AtlasPage.Section
+    val pack = LocalPack.current
+    MaterialTheme(typography = if (reading) MaterialTheme.typography else studyType) {
+        CompositionLocalProvider(LocalPack provides if (reading) pack else null, LocalTextStyle provides
+            if (reading) LocalTextStyle.current else studyType.bodyLarge.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif)) {
+            AtlasStack(vm, standalone)
+        }
+    }
+}
+
+@Composable private fun AtlasStack(vm: StudyModel, standalone: Boolean) {
     val desk = vm.atlas
     if (!desk.ready) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -145,11 +156,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
         item { DayRoute(desk, book, plan) }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Shortcut("图解实验", StudyIcons.graph, Ocean, Sky) { desk.go(AtlasPage.Labs) }
-                Shortcut("我的收藏", StudyIcons.bookmark, Plum, lilac) {
+                Shortcut("图解实验", "chart") { desk.go(AtlasPage.Labs) }
+                Shortcut("我的收藏", "folder") {
                     desk.go(AtlasPage.Browse(AtlasFilter.Pinned))
                 }
-                Shortcut("我的笔记", StudyIcons.notebookPen, Good, RightBg) {
+                Shortcut("我的笔记", "ledger") {
                     desk.go(AtlasPage.Browse(AtlasFilter.Notes))
                 }
             }
@@ -166,9 +177,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
             }
         }
         item {
-            Column {
-                Subhead("章节路径", "全部考点", search)
-                Hint("$ATLAS_EDITION 年考纲  ·  ${book.chapters.size} 章  ·  ${book.scenes.size} 幅图  ·  ${book.cards.size} 个考点")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                    Subhead("章节路径", "全部考点", search)
+                    Hint("$ATLAS_EDITION 年考纲  ·  ${book.chapters.size} 章  ·  ${book.scenes.size} 幅图  ·  ${book.cards.size} 个考点")
+                }
+                if (!small) ChapterRing(desk, book, plan.reviewed)
             }
         }
         items(book.chapters, key = { it.number }) { chapter ->
@@ -177,13 +191,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
             val seen = cards.count { marks[it.code]?.rated == true }
             val due = cards.count { marks[it.code]?.due(desk.day) == true }
             val tint = if (due > 0) Amber else if (seen > 0) Good else Pine
-            val base = if (due > 0) cream else if (seen > 0) RightBg else Mist
             Row(Modifier.fillMaxWidth().clip(controlShape).clickable { desk.go(AtlasPage.Chapter(chapter.number)) }
                 .padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
-                AtlasNumber(chapter.number.toString().padStart(2, '0'), tint, base)
+                Illustration(IslandStories.chapter(book.course, chapter.number), Modifier.size(49.dp))
                 Spacer(Modifier.width(13.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(chapter.label, fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text("${chapter.number}.  ${chapter.label}", fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                     Hint(chapter.question, Modifier.padding(top = 3.dp))
                     Spacer(Modifier.height(10.dp))
                     Track(seen.toFloat() / cards.size, tint = tint, height = 4)
@@ -205,54 +218,85 @@ import androidx.compose.ui.graphics.vector.ImageVector
     }
 }
 
-@Composable private fun RowScope.Shortcut(label: String, icon: ImageVector, ink: Color, bg: Color, click: () -> Unit) {
-    Column(Modifier.weight(1f).clip(controlShape).background(bg).clickable(onClick = click)
-        .padding(horizontal = 4.dp, vertical = 13.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(24.dp), tint = ink)
-        Spacer(Modifier.height(7.dp))
-        Text(label, color = ink, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
+@Composable private fun RowScope.Shortcut(label: String, image: String, click: () -> Unit) {
+    Column(Modifier.weight(1f).clip(controlShape).clickable(onClick = click)
+        .padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Illustration(image, Modifier.size(47.dp))
+        Spacer(Modifier.height(5.dp))
+        Text(label, color = Ink, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
             fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable internal fun BeaconHeader(
+    caption: String, title: String, progress: String, onProgress: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit
+) {
+    val night = isNight
+    val dark = Color(0xff07454a)
+    val shades = if (night) listOf(Color(0xff203e49), Color(0xff37646a))
+        else listOf(Color(0xffe0f5e8), Color(0xff93d9d9))
+    val titleInk = if (night) Color.White else dark
+    val art = picture("beacon")
+    val small = compactStudyWidth()
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Brush.linearGradient(shades))) {
+        Canvas(Modifier.matchParentSize()) {
+            val factor = maxOf(size.width / 360, size.height / 222)
+            val w = factor * 360
+            val h = factor * 222
+            art.drawOn(this, (size.width - w) * .46f, (size.height - h) * .2f, w, h)
+            if (night) drawRect(Color(0xff143948).copy(.38f))
+            drawRect(Brush.horizontalGradient(listOf(shades.first(), shades.first().copy(.94f), Color.Transparent),
+                startX = 0f, endX = size.width * .72f))
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xff004955).copy(.42f)),
+                startY = size.height * .56f))
+        }
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Column(Modifier.fillMaxWidth(if (small) .62f else .61f).heightIn(min = 99.dp)) {
+                Text(caption, fontSize = 13.sp, lineHeight = 19.sp, color = titleInk.copy(.88f), fontWeight = FontWeight.Medium)
+                Text(title, Modifier.padding(top = 5.dp), fontSize = if (small) 21.sp else 24.sp, lineHeight = 31.sp,
+                    fontWeight = FontWeight.Bold, color = titleInk)
+                Row(Modifier.heightIn(min = 38.dp).then(if (onProgress != null)
+                    Modifier.clip(CircleShape).clickable(onClick = onProgress) else Modifier),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(progress, Modifier.weight(1f, fill = false), fontSize = 13.sp,
+                        lineHeight = 19.sp, color = titleInk)
+                    if (onProgress != null) Icon(StudyIcons.chevronRight, null, Modifier.size(15.dp), tint = titleInk)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), content = actions)
+        }
+    }
+}
+
+@Composable internal fun RowScope.BeaconButton(label: String, main: Boolean, enabled: Boolean = true, click: () -> Unit) {
+    Button(onClick = click, enabled = enabled, shape = controlShape, contentPadding = PaddingValues(5.dp, 9.dp),
+        modifier = Modifier.weight(1f).heightIn(min = 49.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = if (main) Color(0xff084d52) else Color(0xfff7fffc),
+            contentColor = if (main) Color.White else Color(0xff084d52))) {
+        Text(label, fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        if (main && !compactStudyWidth()) Icon(StudyIcons.arrowRight, null, Modifier.padding(start = 5.dp).size(17.dp))
     }
 }
 
 @Composable private fun DayRoute(desk: AtlasDesk, book: AtlasBook, plan: AtlasRoute) {
     val target = plan.batch.firstOrNull()
     val pending = plan.due.size
-    val colors = if (isNight) listOf(Color(0xff252949), Color(0xff332954))
-        else listOf(Color(0xffeef3ff), Color(0xffeeeaff))
-    val small = compactStudyWidth()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(colors))
-        .padding(17.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (pending > 0) "先复习，再学新知" else if (target == null) "今天已复习完" else "今日回忆",
-                    fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = Pine)
-                Spacer(Modifier.height(6.dp))
-                Heading(target?.goal?.label ?: "全部考点已走过", if (small) 19 else 22)
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.heightIn(min = 30.dp).clip(controlShape).clickable(enabled = pending > 0) {
-                    desk.go(AtlasPage.Browse(AtlasFilter.Due))
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    Hint("今日已评 ${plan.today}  ·  待回忆 $pending", color = if (pending > 0) Amber else Muted)
-                    if (pending > 0) Icon(StudyIcons.chevronRight, null, Modifier.size(14.dp), tint = Amber)
-                }
-            }
-            if (!small) {
-                Spacer(Modifier.width(9.dp))
-                ChapterRing(desk, book, plan.reviewed)
-            }
-        }
-        Spacer(Modifier.height(13.dp))
+    BeaconHeader(
+        when {
+            target == null -> "今天已复习完"
+            pending > 0 -> "今日回忆  /  先复习"
+            else -> "今日学习  /  ${target.scene.code}"
+        },
+        target?.scene?.title ?: "全部考点已走过",
+        "今日已评 ${plan.today}  ·  待回忆 $pending",
+        if (pending > 0) { { desk.go(AtlasPage.Browse(AtlasFilter.Due)) } } else null
+    ) {
         if (target != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Primary("回忆 ${plan.batch.size} 张", { desk.begin(plan.batch) }, Modifier.weight(1f), !desk.readOnly)
-                OutlinedButton(onClick = { desk.go(AtlasPage.Section(target.scene.code)) },
-                    shape = controlShape, modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 12.dp)) {
-                    Text("先看图解", fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center)
-                }
-            }
-        } else Primary("自由回看", { desk.go(AtlasPage.Browse(AtlasFilter.All)) })
+            BeaconButton("先看图解", main = pending == 0) { desk.go(AtlasPage.Section(target.scene.code)) }
+            BeaconButton("回忆 ${plan.batch.size} 张", main = pending > 0, enabled = !desk.readOnly) { desk.begin(plan.batch) }
+        } else BeaconButton("自由回看", true) { desk.go(AtlasPage.Browse(AtlasFilter.All)) }
     }
 }
 

@@ -53,7 +53,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 
-val Deep=Color(0xff3235a5)
+val Deep=Color(0xff07575b)
 val Sun=Color(0xffffca60)
 private val LocalNight=staticCompositionLocalOf{false}
 val isNight:Boolean @Composable get()=LocalNight.current
@@ -79,7 +79,7 @@ val lilac:Color @Composable get()=if(isNight)Color(0xff34254b) else Color(0xfff3
 val cardShape=RoundedCornerShape(19.dp)
 val controlShape=RoundedCornerShape(14.dp)
 val neutralInsets=WindowInsets(0,0,0,0)
-private val studyType=Typography(
+internal val studyType=Typography(
     headlineLarge=TextStyle(fontSize=29.sp,lineHeight=38.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.35).sp),
     headlineMedium=TextStyle(fontSize=24.sp,lineHeight=33.sp,fontWeight=FontWeight.Bold),
     titleLarge=TextStyle(fontSize=20.sp,lineHeight=29.sp,fontWeight=FontWeight.SemiBold),
@@ -89,15 +89,15 @@ private val studyType=Typography(
     labelLarge=TextStyle(fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium)
 )
 private fun palette(dark:Boolean):ColorScheme {
-    val paper=if(dark)Color(0xff101220) else Color.White
-    val panel=if(dark)Color(0xff1b1e31) else Color.White
-    val wash=if(dark)Color(0xff23273d) else Color(0xfff5f6fb)
-    val ink=if(dark)Color(0xfff5f6ff) else Color(0xff1b2038)
-    val muted=if(dark)Color(0xffb6bdd5) else Color(0xff606980)
-    val border=if(dark)Color(0xff343954) else Color(0xffe6e9f2)
-    val accent=if(dark)Color(0xffb4b8ff) else Color(0xff4551dc)
-    val soft=if(dark)Color(0xff2c305b) else Color(0xffeeefff)
-    val onAccent=if(dark)Color(0xff171949) else Color.White
+    val paper=if(dark)Color(0xff0d1d22) else Color(0xfff7fbf9)
+    val panel=if(dark)Color(0xff142a31) else Color.White
+    val wash=if(dark)Color(0xff1e373d) else Color(0xffeaf3f0)
+    val ink=if(dark)Color(0xfff1f9f6) else Color(0xff122f35)
+    val muted=if(dark)Color(0xffaec9c9) else Color(0xff506c70)
+    val border=if(dark)Color(0xff304d53) else Color(0xffdce9e4)
+    val accent=if(dark)Color(0xff82ded1) else Color(0xff006965)
+    val soft=if(dark)Color(0xff174643) else Color(0xffd8f3e9)
+    val onAccent=if(dark)Color(0xff05352f) else Color.White
     val base=if(dark)darkColorScheme() else lightColorScheme()
     return base.copy(primary=accent,onPrimary=onAccent,primaryContainer=soft,onPrimaryContainer=accent,
         secondary=accent,onSecondary=onAccent,secondaryContainer=soft,onSecondaryContainer=accent,
@@ -188,7 +188,10 @@ fun App(vm:StudyModel){
                             holder.SaveableStateProvider(vm.course.toString()+"-"+tab.name+
                                 when(tab){Screen.PaperList->vm.category;Screen.Review->"";else->""}) {
                                 when(tab){
-                                    Screen.Home->Dashboard(vm)
+                                    Screen.Home->CompositionLocalProvider(
+                                        LocalTextStyle provides studyType.bodyLarge.copy(fontFamily=androidx.compose.ui.text.font.FontFamily.SansSerif),
+                                        LocalPack provides null
+                                    ){Dashboard(vm)}
                                     Screen.Bank->Bank(vm)
                                     Screen.Read->ReaderList(vm)
                                     Screen.Review->ReviewScreen(vm)
@@ -265,11 +268,11 @@ fun App(vm:StudyModel){
 @Composable internal fun BrandMark(){
     Canvas(Modifier.size(30.dp)){
         val d=size.width/32f
-        drawRoundRect(Brush.linearGradient(listOf(Color(0xff7774ff),Color(0xff414ffa))),
+        drawRoundRect(Brush.linearGradient(listOf(Color(0xff20aa9e),Color(0xff07545a))),
             cornerRadius=androidx.compose.ui.geometry.CornerRadius(d*9))
         val left=Path().apply{moveTo(5*d,9*d);quadraticTo(11*d,9*d,15*d,13*d);lineTo(15*d,25*d);quadraticTo(11*d,21*d,5*d,21*d);close()}
         val right=Path().apply{moveTo(17*d,13*d);quadraticTo(22*d,9*d,27*d,9*d);lineTo(27*d,21*d);quadraticTo(22*d,21*d,17*d,25*d);close()}
-        drawPath(left,Color(0xffd9deff));drawPath(right,Color.White)
+        drawPath(left,Color(0xffc3f6e4));drawPath(right,Color.White)
         drawCircle(Sun,2.1f*d,Offset(16*d,7.8f*d))
     }
 }
@@ -376,7 +379,7 @@ fun App(vm:StudyModel){
 @Composable fun DataPoint(value:String,label:String,light:Boolean=false){
     Column{
         Text(value,fontSize=23.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,color=if(light)Color.White else Ink)
-        Hint(label,color=if(light)Color(0xffe2e5ff) else Muted)
+        Hint(label,color=if(light)Color(0xffd8f8f0) else Muted)
     }
 }
 @Composable fun BadgeIcon(icon:ImageVector,bg:Color=Mist,fg:Color=Pine,size:Int=42){

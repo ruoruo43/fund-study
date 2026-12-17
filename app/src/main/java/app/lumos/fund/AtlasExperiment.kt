@@ -43,7 +43,7 @@ internal data class LabResult(
     val label: String, val value: String, val formula: String, val meaning: String, val plot: AtlasPlot
 )
 
-private fun Double.display(): String {
+internal fun Double.display(): String {
     if (this == 0.0) return "0"
     val fixed = String.format(Locale.ROOT, "%,.2f", this)
     return fixed.trimEnd('0').removeSuffix(".")

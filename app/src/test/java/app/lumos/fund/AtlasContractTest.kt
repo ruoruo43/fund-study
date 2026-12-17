@@ -69,6 +69,45 @@ class AtlasContractTest {
             })
     }
 
+    @Test fun eachStoryUsesTheSameOrderedConceptsAndValidVectorAssets() {
+        val scenes = Course.names.keys.flatMap { StudyAtlas.book(it).scenes }
+        assertEquals(75, scenes.size)
+        assertEquals(scenes.map { it.uid }, IslandStories.cases.keys.toList())
+        assertEquals(75, IslandStories.cases.values.map { it.prompt }.distinct().size)
+        val pictures = JSONObject()
+        Islands.pictures.forEach { (name, art) ->
+            assertTrue(name.matches(Regex("[a-z]+")))
+            assertTrue(art.w > 0 && art.h > 0 && art.layers.isNotEmpty())
+            pictures.put(name, json("w" to art.w, "h" to art.h, "layers" to art.layers.array { layer ->
+                assertTrue(layer.hex.matches(Regex("[a-f0-9]{6}([a-f0-9]{2})?")))
+                assertTrue(layer.stroke in 0f..16f)
+                assertTrue(layer.path.matches(Regex("M[MQCSTLHVZqtlhv0-9 .,-]+")))
+                JSONArray(listOf(layer.hex, layer.stroke, layer.path))
+            }))
+        }
+        val chapters = JSONObject()
+        Course.names.keys.forEach { c ->
+            chapters.put(c.toString(), StudyAtlas.book(c).chapters.array {
+                IslandStories.chapter(c, it.number).also { art -> assertTrue(art in Islands.pictures) }
+            })
+        }
+        val cases = JSONObject()
+        scenes.forEach { scene ->
+            val case = scene.case
+            assertEquals(scene.stops.size, case.images.size)
+            assertTrue(case.images.all { it in Islands.pictures })
+            assertEquals(2, case.choices.size)
+            assertTrue(case.answer in case.choices.indices)
+            cases.put(scene.uid, json("images" to JSONArray(case.images), "prompt" to case.prompt,
+                "choices" to JSONArray(case.choices), "answer" to case.answer, "why" to case.why))
+        }
+        val dir = System.getProperty("atlas.output")?.let(::File) ?: return
+        check(dir.isDirectory || dir.mkdirs())
+        val root = json("schema" to "app.lumos.fund.islands/v1", "pictures" to pictures,
+            "chapters" to chapters, "cases" to cases)
+        File(dir, "atlas-visual-v1.json").writeText(root.toString())
+    }
+
     @Test fun publicAtlasCanBeConsumedWithoutAnAndroidContext() {
         val root = json("schema" to "app.lumos.fund.atlas/v1", "edition" to ATLAS_EDITION,
             "intervalDays" to JSONArray((1..5).map(::reviewDelay)),

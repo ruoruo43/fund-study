@@ -84,10 +84,7 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
         value=null
         if(round==null)value=withContext(Dispatchers.Default){dailyBatch(course,logs,day,goal,done,nonce)}
     }
-    val art by produceState<ImageBitmap?>(null){
-        value=withContext(Dispatchers.IO){vm.library.art(R.drawable.planner)}
-    }
-    val bg=if(isNight)listOf(Color(0xff282c54),Color(0xff35285b)) else listOf(Color(0xffedf2ff),Color(0xffeeeaff))
+    val bg=if(isNight)listOf(Color(0xff173b40),Color(0xff184242)) else listOf(Color(0xffdef5eb),Color(0xffc8efea))
     val narrow=compactStudyWidth()
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
         .background(Brush.linearGradient(bg)).padding(start=19.dp,end=19.dp,bottom=17.dp,top=15.dp)){
@@ -107,7 +104,7 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
             }
             val side=if(narrow)83.dp else 115.dp
             Box(Modifier.size(side),contentAlignment=Alignment.Center){
-                art?.let{Image(it,null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)}
+                Illustration("sail", Modifier.fillMaxSize())
             }
         }
         val fresh=mix?.fresh?:0
@@ -124,10 +121,10 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
         Spacer(Modifier.height(if(narrow)12.dp else 8.dp))
         Button(onClick=vm::todayPractice,shape=RoundedCornerShape(15.dp),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),
             contentPadding=PaddingValues(horizontal=16.dp,vertical=11.dp),
-            colors=ButtonDefaults.buttonColors(containerColor=Color(0xff4753e8),contentColor=Color.White)){
+            colors=ButtonDefaults.buttonColors(containerColor=Color(0xff075e5d),contentColor=Color.White)){
             Text(if(round!=null)"继续练习" else if(complete)"继续加练" else "开始学习",fontSize=17.sp,lineHeight=24.sp,fontWeight=FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
-            if(!narrow)Text(summary,Modifier.weight(1f),color=Color(0xffeff1ff),fontSize=13.sp,lineHeight=19.sp,textAlign=TextAlign.End)
+            if(!narrow)Text(summary,Modifier.weight(1f),color=Color(0xffdffaf2),fontSize=13.sp,lineHeight=19.sp,textAlign=TextAlign.End)
             Spacer(Modifier.width(7.dp))
             Icon(StudyIcons.arrowRight,null,Modifier.size(21.dp))
         }
@@ -215,28 +212,22 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
                 val plan = atlasRoute(desk, book)
                 val resume = desk.resume(book)
                 val card = plan.due.firstOrNull() ?: resume ?: plan.batch.firstOrNull() ?: book.cards.first()
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Wash).padding(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Hint(when {
-                                desk.readOnly -> "记录只读 · 可进入地图重试"
-                                plan.due.isNotEmpty() -> "待回忆 ${plan.due.size} 张 · 从这里开始"
-                                resume != null -> "上次看到这里"
-                                else -> "本次推荐 · ${card.code}"
-                            }, color = Pine)
-                            Spacer(Modifier.height(5.dp))
-                            Heading(card.goal.label, 21)
-                            Hint(card.scene.focus, Modifier.padding(top = 4.dp))
-                        }
-                        if (!compactStudyWidth()) {
-                            Spacer(Modifier.width(10.dp))
-                            ChapterRing(desk, book, plan.reviewed)
+                Column(Modifier.fillMaxWidth()) {
+                    BeaconHeader(
+                        when {
+                            desk.readOnly -> "记录只读 · 可进入地图重试"
+                            plan.due.isNotEmpty() -> "待回忆 ${plan.due.size} 张 · 从这里开始"
+                            resume != null -> "上次看到这里"
+                            else -> "本次推荐 · ${card.scene.code}"
+                        },
+                        card.scene.title, "已自评 ${plan.reviewed} / ${book.cards.size}"
+                    ) {
+                        BeaconButton("先看图解", plan.due.isEmpty()) { vm.openAtlas(section = card.scene.code) }
+                        BeaconButton(if (plan.due.isNotEmpty()) "回忆 ${plan.batch.size} 张" else "打开这张卡",
+                            main = plan.due.isNotEmpty()) {
+                            if (plan.due.isNotEmpty()) vm.openAtlas(round = true) else vm.openAtlas(code = card.code)
                         }
                     }
-                    Spacer(Modifier.height(13.dp))
-                    Primary(if (plan.due.isNotEmpty()) "回忆 ${plan.batch.size} 张" else "打开这张卡", {
-                        if (plan.due.isNotEmpty()) vm.openAtlas(round = true) else vm.openAtlas(code = card.code)
-                    })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                         TextButton(onClick = { vm.openAtlas() }) { Text("学习地图") }
                         TextButton(onClick = { vm.openAtlas(labs = true) }) { Text("图解实验") }

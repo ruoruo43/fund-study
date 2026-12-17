@@ -3,7 +3,7 @@ import json
 from argparse import ArgumentParser
 from copy import deepcopy
 from pathlib import Path
-from build import DEFAULT, render, validate
+from build import DEFAULT, render, validate, validate_visual
 
 
 def main():
@@ -12,6 +12,26 @@ def main():
     args = parser.parse_args()
     doc = json.loads((args.reports / "atlas-v1.json").read_text(encoding="utf-8"))
     validate(doc)
+    art = json.loads((args.reports / "atlas-visual-v1.json").read_text(encoding="utf-8"))
+    validate_visual(doc, art)
+    invalid_art = {
+        "record in drawing": lambda a: a.update(marks=[]),
+        "unexpected picture": lambda a: a["pictures"].update(user=[]),
+        "invalid stroke": lambda a: a["pictures"]["bank"]["layers"][0].__setitem__(1, -1),
+        "attribute": lambda a: a["pictures"]["bank"]["layers"][0].__setitem__(2, 'M1 " onload="alert(1)'),
+        "unrelated fields": lambda a: a["cases"]["1/1.1"].update(user="x"),
+        "invalid choice": lambda a: a["cases"]["3/1.1"].update(answer=5),
+        "missing case": lambda a: a["cases"].pop("1/8.4"),
+        "missing artwork": lambda a: a["cases"]["1/1.1"]["images"].pop(),
+    }
+    for label, change in invalid_art.items():
+        other = deepcopy(art)
+        change(other)
+        try:
+            validate_visual(doc, other)
+        except (TypeError, ValueError, KeyError):
+            continue
+        raise AssertionError("Accepted " + label)
     invalid = {
         "personal fields": lambda d: d["courses"][0]["cards"][0].update(note="not public"),
         "edition mismatch": lambda d: d.update(edition=2025),
@@ -37,8 +57,9 @@ def main():
         raise AssertionError("Accepted " + label)
     sample = "</script><script>alert(1)</script>"
     doc["courses"][0]["cards"][0]["question"] = sample
-    assert sample not in render(doc)
-    print(f"{len(invalid)} invalid inputs rejected; HTML sentinels remained inert.")
+    art["cases"]["1/1.1"]["why"] = sample
+    assert sample not in render(doc, art)
+    print(f"{len(invalid) + len(invalid_art)} invalid inputs rejected; HTML sentinels remained inert.")
 
 
 if __name__ == "__main__":

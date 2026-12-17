@@ -124,12 +124,49 @@ def validate(doc):
         check_experiment(lab, cards)
 
 
-def render(doc):
-    template = (HERE / "page.html").read_text(encoding="utf-8")
+def validate_visual(doc, art):
+    fields(art, "schema pictures chapters cases")
+    check(art["schema"] == "app.lumos.fund.islands/v1", "unrecognized visual schema")
+    pictures = art["pictures"]
+    required = set(("issuer investor buyer harbor beacon bank coins certificate fund chart review shield "
+                    "scales clock book safe sail compass sprout key calendar folder summit partners ledger").split())
+    check(set(pictures) == required, "missing or unexpected vector asset")
+    for name, picture in pictures.items():
+        fields(picture, "w h layers")
+        shape = (360, 206) if name == "harbor" else (360, 222) if name == "beacon" else (120, 120)
+        check((picture["w"], picture["h"]) == shape, "wrong illustration dimensions")
+        check(1 <= len(picture["layers"]) <= 160, "wrong layer count")
+        for color, stroke, path in picture["layers"]:
+            check(re.fullmatch("[a-f0-9]{6}([a-f0-9]{2})?", color), "unsafe color")
+            check(type(stroke) in (float, int) and 0 <= stroke <= 16, "unsafe stroke width")
+            check(len(path) < 4096 and re.fullmatch("M[MQCSTLHVZqtlhv0-9 .,-]+", path), "unsafe path")
+    check(set(art["chapters"]) == {"1", "3"}, "invalid chapter covers")
+    scenes = {f"{c['id']}/{d['section']}": d for c in doc["courses"] for d in c["diagrams"]}
+    check(set(art["cases"]) == set(scenes), "missing or duplicate cases")
+    prompts = set()
+    for course in doc["courses"]:
+        covers = art["chapters"][str(course["id"])]
+        check(len(covers) == len(course["chapters"]) and all(p in pictures for p in covers), "incorrect cover")
+    for key, case in art["cases"].items():
+        fields(case, "images prompt choices answer why")
+        check(len(case["images"]) == len(scenes[key]["nodes"]), "unmatched story node")
+        check(all(p in pictures for p in case["images"]), "missing node art")
+        check(len(case["choices"]) == len(set(case["choices"])) == 2, "invalid choice count")
+        check(type(case["answer"]) is int and case["answer"] in (0, 1), "invalid choice")
+        for value in [case["prompt"], case["why"], *case["choices"]]:
+            check(isinstance(value, str) and value.strip(), "missing case study content")
+        check(case["prompt"] not in prompts, "duplicate case study")
+        prompts.add(case["prompt"])
+
+
+def inert_json(doc):
     encoded = json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    # No raw HTML delimiters from course text enter a script block.
-    encoded = encoded.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
-    text = {"DATA": encoded}
+    return encoded.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
+
+
+def render(doc, art):
+    template = (HERE / "page.html").read_text(encoding="utf-8")
+    text = {"DATA": inert_json(doc), "VISUAL": inert_json(art)}
     for key, name in (("STYLES", "style.css"), ("ENGINE", "engine.js"), ("APP", "app.js")):
         text[key] = (HERE / name).read_text(encoding="utf-8")
         check(not re.search(r"</(?:style|script)", text[key], re.I), "unsafe closing tag")
@@ -145,11 +182,14 @@ def main():
     args = parser.parse_args()
     doc = json.loads((args.reports / "atlas-v1.json").read_text(encoding="utf-8"))
     validate(doc)
-    html = render(doc)
+    art = json.loads((args.reports / "atlas-visual-v1.json").read_text(encoding="utf-8"))
+    validate_visual(doc, art)
+    html = render(doc, art)
     directory = args.output.resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "知屿-学习地图.html").write_text(html, encoding="utf-8")
+    (directory / "知屿-图解课堂.html").write_text(html, encoding="utf-8")
     (directory / "atlas-v1.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    (directory / "atlas-visual-v1.json").write_text(inert_json(art), encoding="utf-8")
     print("Generated public atlas HTML and JSON. No course bundle, personal data or login required.")
 
 

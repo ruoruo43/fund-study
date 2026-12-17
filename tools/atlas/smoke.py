@@ -13,6 +13,7 @@ from playwright.sync_api import sync_playwright
 
 
 def verify_coverage(page, data):
+    art = json.loads(page.locator("#art").text_content())
     # Use the same buttons and range events as a learner, including the last section and both subjects.
     for course in data["courses"]:
         page.locator(f'#menu [data-a=course][data-v="{course["id"]}"]').click()
@@ -24,18 +25,44 @@ def verify_coverage(page, data):
             assert scene["focus"] == page.locator(".diagram h2").inner_text()
             kind = scene["type"]
             region = page.locator("#visual")
-            if kind in ("Roles", "Flow"):
-                nodes = region.locator(".node")
+            key = f"{course['id']}/{scene['section']}"
+            scenario = art["cases"][key]
+            assert scenario["prompt"] in region.inner_text()
+            choices = region.locator('[data-a="case"]')
+            assert choices.count() == 2
+            choices.nth(1 - scenario["answer"]).click()
+            assert "再想一步" in region.inner_text() and scenario["why"] in region.inner_text()
+            choices.nth(scenario["answer"]).click()
+            assert "对了。" in region.inner_text()
+            if key == "1/1.1":
+                assert "企业收到 100 元" in region.inner_text()
+                region.locator('[data-a="focus"][data-v="1"]').click()
+                assert "小林收到 98 元" in region.inner_text()
+                region.locator('[data-a="play"]').click()
+                assert region.locator(".harbor.play").count() == 1
+            elif kind in ("Roles", "Flow", "Time"):
+                nodes = region.locator(".event" if kind == "Time" else ".node")
                 assert nodes.count() == len(scene["nodes"])
                 nodes.last.click()
                 assert scene["nodes"][-1]["text"] in region.inner_text()
-            elif kind in ("Compare", "Check"):
+            elif kind == "Compare":
+                if key == "3/1.1":
+                    region.locator('[data-a="focus"]').last.click()
+                    assert "转让也受合同及规则限制" in region.inner_text()
+                else:
+                    region.locator('[data-a="pair"]').last.click()
+                    assert scene["nodes"][-1]["text"] in region.inner_text()
+                toggles = region.locator('[data-a="toggle"]')
+                assert toggles.count() == 2
+                toggles.first.click()
+                assert "点击揭晓" in region.inner_text()
+                toggles.first.click()
+                assert "点击揭晓" not in region.inner_text()
+            else:
                 toggles = region.locator('[data-a="toggle"]')
                 assert toggles.count() == len(scene["nodes"])
                 toggles.first.click()
-                assert ("点击揭晓" if kind == "Compare" else "已核对 1") in region.inner_text()
-            else:
-                assert region.locator(".event").count() == len(scene["nodes"])
+                assert "已核对 1" in region.inner_text()
             page.locator('[data-a=reading][data-v="1"]').click()
             section = [c for c in course["cards"] if c["section"] == scene["section"]]
             assert region.locator("details").count() == len(section)
@@ -59,6 +86,15 @@ def verify_coverage(page, data):
             for i, preset in enumerate(lab["presets"]):
                 page.locator(f'.preset [data-v="{i}"]').click()
                 assert page.locator(".lab-result").inner_text() == preset["reading"]["value"]
+            if lab["id"] in ("Timing", "Discount", "PriceEarnings"):
+                index = {"Timing": 1, "Discount": 2, "PriceEarnings": 0}[lab["id"]]
+                slider = page.locator("#knob" + str(index))
+                page.locator('[data-point="0"]').click()
+                assert slider.input_value() == "1"
+                page.locator(".plot details summary").click()
+                page.locator('[data-a="point"]').last.click()
+                assert int(slider.input_value()) == lab["controls"][index]["max"]
+                assert page.locator(".plot details").get_attribute("open") is not None
             for i, control in enumerate(lab["controls"]):
                 slider = page.locator("#knob" + str(i))
                 for key, bound in (("Home", "min"), ("End", "max")):
@@ -172,7 +208,7 @@ def main():
     parser.add_argument("--browser", type=Path, help="Optional Chromium test executable")
     args = parser.parse_args()
     data = json.loads((args.directory / "atlas-v1.json").read_text(encoding="utf-8"))
-    url = (args.directory / "知屿-学习地图.html").resolve().as_uri()
+    url = (args.directory / "知屿-图解课堂.html").resolve().as_uri()
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         options = {"executable_path": str(args.browser.resolve())} if args.browser else {}
         browser = pw.chromium.launch(headless=True, args=["--disable-gpu"], **options)
