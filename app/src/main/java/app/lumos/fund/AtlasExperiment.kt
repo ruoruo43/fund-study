@@ -122,6 +122,21 @@ private val experiments by lazy {
 
 internal fun AtlasLab.experiment() = experiments.getValue(this)
 
+/** A curve tap changes one independent variable; other sliders keep their current values. */
+internal fun AtlasLab.selectPoint(ticks: List<Int>, index: Int): List<Int> {
+    val axis = when (this) {
+        AtlasLab.PriceEarnings -> 0
+        AtlasLab.Timing -> 1
+        AtlasLab.Discount -> 2
+        else -> throw IllegalArgumentException("This experiment has no time or multiple axis")
+    }
+    val spec = experiment()
+    require(ticks.size == spec.controls.size)
+    val range = spec.controls[axis]
+    require(index in 0..(range.max - range.min))
+    return ticks.toMutableList().also { it[axis] = range.min + index }
+}
+
 internal fun AtlasLab.evaluate(values: List<Int>): LabResult {
     val knobs = experiment().controls
     require(values.size == knobs.size && values.indices.all { values[it] in knobs[it].min..knobs[it].max })

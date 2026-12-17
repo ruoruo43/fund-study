@@ -33,6 +33,26 @@ class AtlasExperimentTest {
         }
     }
 
+    @Test fun selectingEveryChartDotUpdatesJustTheHorizontalVariableAndNoOtherInput() {
+        for ((lab, axis) in mapOf(AtlasLab.PriceEarnings to 0, AtlasLab.Discount to 2, AtlasLab.Timing to 1)) {
+            val start = lab.experiment().start
+            val plot = lab.evaluate(start).plot as AtlasPlot.Curve
+            for (i in plot.points.indices) {
+                val edited = lab.selectPoint(start, i)
+                val current = lab.evaluate(edited).plot as AtlasPlot.Curve
+                assertEquals(i, current.focus)
+                assertEquals(plot.points, current.points)
+                assertEquals(i + plot.first, edited[axis])
+                assertTrue(start.indices.filter { it != axis }.all { start[it] == edited[it] })
+            }
+            assertThrows(IllegalArgumentException::class.java) { lab.selectPoint(start, -1) }
+            assertThrows(IllegalArgumentException::class.java) { lab.selectPoint(start, plot.points.size) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            AtlasLab.UnitValue.selectPoint(AtlasLab.UnitValue.experiment().start, 0)
+        }
+    }
+
     @Test fun examplesAreReproducibleAndSpecificToTheQuestion() {
         val expected = mapOf(
             AtlasLab.UnitValue to "1.25 元", AtlasLab.Exposure to "10%", AtlasLab.PriceEarnings to "60 万元",

@@ -1,6 +1,8 @@
 package app.lumos.fund
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.selectable
@@ -80,7 +82,11 @@ import kotlin.math.roundToInt
     }
     LazyColumn(state = scroll, contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Heading(lab.prompt, 19) }
-        item { ResultFigure(lab, result, ticks) }
+        item {
+            ResultFigure(lab, result, ticks) { index ->
+                ticks = lab.selectPoint(ticks.toList(), index).toIntArray()
+            }
+        }
         item {
             val choices = listOf(LabPreset("初始值", spec.start)) + spec.presets
             ChipRail(choices.map { it.label }, choices.indexOfFirst { it.values == ticks.toList() }) { i ->
@@ -153,7 +159,7 @@ private val AtlasLab.pictureName get() = when (this) {
     AtlasLab.Waterfall -> "ledger"
 }
 
-@Composable private fun ResultFigure(lab: AtlasLab, result: LabResult, ticks: IntArray) {
+@Composable private fun ResultFigure(lab: AtlasLab, result: LabResult, ticks: IntArray, onPoint: (Int) -> Unit) {
     val loss = result.value.startsWith('-')
     val accent = if (loss) Coral else Pine
     val surface = if (loss) Peach else Mist
@@ -172,7 +178,7 @@ private val AtlasLab.pictureName get() = when (this) {
                 CashJourney(ticks[0], ticks[1])
                 Spacer(Modifier.height(12.dp))
             }
-            Chart(result.plot)
+            Chart(result.plot, onPoint = onPoint)
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = Line)
             Spacer(Modifier.height(9.dp))
@@ -259,7 +265,7 @@ private val AtlasLab.pictureName get() = when (this) {
     }
 }
 
-@Composable private fun CurveChart(plot: AtlasPlot.Curve, descriptor: Modifier, miniature: Boolean) {
+@Composable private fun CurveChart(plot: AtlasPlot.Curve, descriptor: Modifier, miniature: Boolean, onPoint: ((Int) -> Unit)?) {
     val points = plot.points
     val base = Line
     val accent = if (points[plot.focus] < 0.0) Coral else Pine
@@ -272,13 +278,25 @@ private val AtlasLab.pictureName get() = when (this) {
     val numb = remember(high, low, plot.unit) {
         listOf(high, (high + low) / 2.0, low).map { it.display() + plot.unit }
     }
-    Canvas(Modifier.fillMaxWidth().height(if (miniature) 50.dp else 126.dp)
-        .padding(horizontal = 3.dp, vertical = if (miniature) 5.dp else 12.dp).then(descriptor)) {
-        val labels = if (miniature) emptyList() else numb.map {
-            text.measure(it, style = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp,
-                color = muted, fontFamily = FontFamily.SansSerif), maxLines = 1)
+    val labels = if (miniature) emptyList() else numb.map {
+        text.measure(it, style = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp,
+            color = muted, fontFamily = FontFamily.SansSerif), maxLines = 1)
+    }
+    val labelWidth = labels.maxOfOrNull { it.size.width } ?: 0
+    val tap = if (onPoint == null) Modifier else {
+        val current by rememberUpdatedState(onPoint)
+        Modifier.pointerInput(points.size, labelWidth) {
+            detectTapGestures { touch ->
+                val start = (labelWidth + 9.dp.toPx()).coerceAtMost(size.width * .47f)
+                val width = (size.width - 6.dp.toPx() - start).coerceAtLeast(1f)
+                val fraction = ((touch.x - start) / width).coerceIn(0f, 1f)
+                current((fraction * points.lastIndex).roundToInt())
+            }
         }
-        val left = ((labels.maxOfOrNull { it.size.width } ?: 0) + 9.dp.toPx()).coerceAtMost(size.width * .47f)
+    }
+    Canvas(Modifier.fillMaxWidth().height(if (miniature) 50.dp else 126.dp)
+        .padding(horizontal = 3.dp, vertical = if (miniature) 5.dp else 12.dp).then(descriptor).then(tap)) {
+        val left = (labelWidth + 9.dp.toPx()).coerceAtMost(size.width * .47f)
         val right = size.width - 6.dp.toPx()
         val width = right - left
         fun xy(i: Int, value: Double) = Offset(
@@ -328,10 +346,11 @@ private val AtlasLab.pictureName get() = when (this) {
             SmallFlag(plot.tick(plot.focus), accent, if (low < 0) Peach else Mist)
             Hint("${plot.first + points.lastIndex} ${plot.xUnit}")
         }
+        if (onPoint != null) Hint("点曲线可切换${plot.xLabel}，或用下方滑杆调整。", Modifier.padding(top = 5.dp))
     }
 }
 
-@Composable private fun Chart(plot: AtlasPlot, miniature: Boolean = false) {
+@Composable private fun Chart(plot: AtlasPlot, miniature: Boolean = false, onPoint: ((Int) -> Unit)? = null) {
     val colors = listOf(Pine, Color(0xffe4962e), if (isNight) Color(0xff92bdeb) else Color(0xff497ab0))
     val grey = Line
     val loss = Coral
@@ -351,7 +370,7 @@ private val AtlasLab.pictureName get() = when (this) {
                 }
             }
         }
-        is AtlasPlot.Curve -> CurveChart(plot, descriptor, miniature)
+        is AtlasPlot.Curve -> CurveChart(plot, descriptor, miniature, onPoint)
         is AtlasPlot.Bridge -> {
             val p = plot.points
             val starts = listOf(0.0, p[0], p[0] + p[1], 0.0)

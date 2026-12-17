@@ -366,7 +366,7 @@
       <polyline points="${stroke}" fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round"/>
       <circle cx="${x(i)}" cy="${y(points[i])}" r="12" fill="${color}" opacity=".2"/>
       ${points.map((n,j)=>`<circle cx="${x(j)}" cy="${y(n)}" r="${i===j?7:3.4}" stroke="var(--card)" stroke-width="${i===j?2:1.3}" fill="${color}"/>`+
-        ((j===0||j===last||((j+1)%(last<12?2:6)===0&&j>1))?label(x(j),166,(j+spec.first)+spec.xUnit):"")+
+        ((j===0||j===last||((j+1)%(last<12?2:6)===0))?label(x(j),166,(j+spec.first)+spec.xUnit):"")+
         `<rect data-point="${j}" x="${x(j)-208/last}" y="6" width="${416/last}" height="146" fill="transparent" style="cursor:pointer"><title>${tag(j)}</title></rect>`).join("")}`);
     const arrow=lab.id==="Timing"?`<div class="money-story">
       <div><small>今天投入</small><b>100 万</b></div>

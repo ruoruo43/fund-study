@@ -133,6 +133,22 @@ import androidx.compose.ui.semantics.traversalIndex
                 }
             }
         }
+        item {
+            val at = book.scenes.indexOf(scene)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                listOf(-1, 1).forEach { direction ->
+                    val next = book.scenes.getOrNull(at + direction)
+                    if (next != null) {
+                        OutlinedButton(onClick = { desk.go(AtlasPage.Section(next.code)) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = controlShape,
+                            contentPadding = PaddingValues(8.dp)) {
+                            Text((if (direction == 1) "下一节" else "上一节") + "  " + next.code,
+                                color = Pine, fontSize = 15.sp, lineHeight = 22.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

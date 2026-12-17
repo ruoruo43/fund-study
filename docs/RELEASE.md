@@ -12,6 +12,12 @@
 
 应用主动检查 [公开发布接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)，不附带认证信息。下载 [Release asset](https://docs.github.com/en/rest/releases/assets#get-a-release-asset) 允许一次跳转到指定的 GitHub HTTPS 资源域名。若网络受限或受匿名访问频率限制，可改用浏览器下载后在应用内选择本地 APK 验证，或交给系统安装。更新操作需要用户确认，不会静默安装。
 
+## 1.4.0 离线图解核验
+
+- 正式渠道仍是 `app.lumos.fund`，版本 1.4.0 / 10400。核对实际 APK 的版本、证书 SHA-256、v2 验签和 4 字节对齐。先用正式上个版本做覆盖测试，再检查稳定渠道和下载摘要。未签名构建只用于本地检查，不能发布。
+- 编译时带上 `-PexportAtlas` 可按[图解说明](ATLAS.md)复核公开数据、计算和界面。公开图解直接从源码生成，不需安装私人学习库。网页和 JSON 不应混入 APK 的 assets。
+- `-PatlasPreview` 仅用于分离的离线测试应用，包名后缀 `.atlas`，无联网和更新权限，不能作为正式升级。用 `python tools/check_release.py 待检文件 10400 --atlas-preview` 核对测试变体，随后必须重新构建并核对正常变体。
+
 ## 仅供本地的内置版
 
 资料包必须与应用支持的专用库表、版式及文件结构一致。不得使用未知来源、不可信或无权使用的资料。程序不提供商业题库下载器。
@@ -21,7 +27,7 @@
 ```sh
 python tools/prepare_library.py /local/source.zip /local/embedded --sha256 "<独立核对过的归档摘要>"
 ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease -PprivateLibraryDir=/local/embedded --dependency-verification strict
-python tools/check_release.py /local/app-release.apk 10301 --embedded
+python tools/check_release.py /local/app-release.apk 10400 --embedded
 ```
 
 生成目录只允许包含 study.bundle。构建脚本计算其摘要，仅在内置版中写入。运行时从签名 APK 流式写入本机临时目录，校验路径、文件数量、大小、完整性和数据库结构，通过后再整体切换。目录已准备好时直接复用，更新程序不会重置进度。资料内容不因内置而获得加密保护，持有内置 APK 的人可能提取其中的数据。内置版仅供本地持有，切勿与公开版混发。
@@ -30,6 +36,6 @@ python tools/check_release.py /local/app-release.apk 10301 --embedded
 
 使用与待发布包同签名的真实旧版，在测试设备上留下答题、收藏、笔记、进度和未结束模拟。用纯程序包覆盖安装，分别核验两科、练习位置、答题卡和模拟状态。安装后切科并重启，验证历史统计没有因为迁移而重复累加。旧版仅保存最后一题的本轮选择，迁移不会补造其他题号的作答。
 
-用全新设备离线安装专用内置版，检查首次解包、题目、配图和讲义颜色。另行在无资料的设备使用纯程序包时，必须显示仅更新提示。不得把验证截图、真实题目、个人信息或本地路径提交到仓库。
+用全新设备离线安装专用内置版，检查首次解包、题目、配图和讲义颜色。另行在无资料的设备使用纯程序包时，必须进入离线图解，而不是只显示更新提示；检查切科、图解、顺序阅读、参数实验、自评、笔记、导入与导出。不得把验证截图、真实题目、个人信息或本地路径提交到仓库。
 
 公开安装包还应核对字体文件的来源与摘要、资源许可、APK 内的编译提交标识以及历史兼容性。不得将调试专用应用、试验回复、真实课堂记录、未脱敏的核验文件或 API 设置上传至发行区。
