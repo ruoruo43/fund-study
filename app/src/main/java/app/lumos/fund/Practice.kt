@@ -217,6 +217,7 @@ import kotlinx.coroutines.*
         vm.records[q.qid]?.takeIf{!vm.busy&&it.times>0}?.let{r->
             Hint(if(r.pending&&r.streak==0)"已加入本地错题 · 今天再练" else "下次复习  "+java.time.LocalDate.ofEpochDay(nextReview(r)),Modifier.padding(top=14.dp))
         }
+        ExplanationDiagram(vm,q)
         val phrase=q.topic.lineSequence().first().substringAfterLast(">").trim()
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){

@@ -138,7 +138,7 @@ import androidx.compose.ui.semantics.traversalIndex
     }
 }
 
-@Composable private fun ReadingDiagram(scene: AtlasScene, size: Int) {
+@Composable internal fun ReadingDiagram(scene: AtlasScene, size: Int) {
     val paragraph = scene.stops.mapIndexed { index, stop -> "${index + 1}. ${stop.label}：${stop.text}。" }
     SelectionContainer {
         Text(paragraph.joinToString("\n\n"), color = Ink, fontSize = size.sp, lineHeight = (size + 11).sp)
@@ -165,7 +165,7 @@ import androidx.compose.ui.semantics.traversalIndex
     }
 }
 
-@Composable private fun SceneDiagram(scene: AtlasScene, size: Int) {
+@Composable internal fun SceneDiagram(scene: AtlasScene, size: Int) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val stops = scene.stops
     val kind = scene.kind

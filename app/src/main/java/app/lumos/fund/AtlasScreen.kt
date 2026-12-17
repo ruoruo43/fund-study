@@ -109,6 +109,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
     val marks = desk.marks(book.course)
     val plan = atlasRoute(desk, book)
     val resume = desk.resume(book)
+    val pending = vm.subject?.let { data ->
+        val records = vm.records
+        remember(data, book, records) { pendingSections(data, book, records) }
+    }.orEmpty()
     val search = { desk.go(AtlasPage.Browse(AtlasFilter.All)) }
     val small = compactStudyWidth()
     if (standalone) {
@@ -150,6 +154,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
                 }
             }
         }
+        if (pending.isNotEmpty()) item { PendingDiagrams(desk, pending) }
         if (resume != null) item {
             Row(Modifier.fillMaxWidth().clip(controlShape).clickable { desk.go(AtlasPage.Cue(resume.code)) }
                 .heightIn(min = 48.dp).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {

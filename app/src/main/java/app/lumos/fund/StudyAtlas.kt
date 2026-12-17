@@ -53,6 +53,7 @@ internal class AtlasBook(
     val course: Int, val chapters: List<AtlasChapter>, val scenes: List<AtlasScene>, val cards: List<AtlasCard>
 ) {
     val byCode = cards.associateBy { it.code }
+    val guides by lazy { AtlasGuides(this) }
     val byScene = cards.groupBy { it.scene.code }
     val byChapter = cards.groupBy { it.goal.chapter }
     val scenesByChapter = scenes.groupBy { it.chapter }
@@ -167,7 +168,7 @@ internal fun resolveAtlasMaterial(
 ): AtlasMaterial {
     if (data.course != card.goal.course) return AtlasMaterial(emptyList(), emptyList(), false)
     val lessons = data.atlasMaterials.forGoal(card.goal)
-    val direct = data.byFocus[card.goal.label].orEmpty()
+    val direct = data.byFocus[card.goal.label].orEmpty().filterNot { it.qid in data.inferred }
     val spots = direct.ifEmpty(related).asSequence()
         .filter { it.qid !in data.flags && data.byId[it.qid] == it }.distinctBy { it.qid }.take(10).toList()
     return AtlasMaterial(lessons, spots, direct.isNotEmpty())
