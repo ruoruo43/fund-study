@@ -1,0 +1,123 @@
+package app.lumos.fund
+
+import java.util.Locale
+
+/** Goals are the same objects used for mock exams. Our diagrams and prompts are study aids,
+ * never replacements for the outline, original handouts or official answer keys. */
+internal enum class Diagram(val label: String) {
+    Flow("流程图"), Compare("对照图"), Roles("关系图"), Time("时间线"), Check("判断路径")
+}
+
+internal data class AtlasStop(val label: String, val text: String)
+internal data class AtlasScene(
+    val code: String, val title: String, val kind: Diagram, val focus: String,
+    val stops: List<AtlasStop>, val related: String
+) {
+    val chapter get() = code.substringBefore('.').toInt()
+}
+internal data class AtlasChapter(val number: Int, val label: String, val question: String)
+internal data class AtlasCard(
+    val goal: Objective, val scene: AtlasScene, val question: String, val explanation: String
+) {
+    val code get() = goal.code
+    val lab = AtlasLab.entries.firstOrNull { goal.key in it.goals }
+    val reference = Outline.referenceNote(goal, Outline.latest)
+}
+
+internal data class AtlasMark(
+    val level: Int = 0, val lastDay: Long = -1L, val dueDay: Long = -1L,
+    val misses: Int = 0, val pinned: Boolean = false
+) {
+    val rated get() = lastDay >= 0L
+    fun due(day: Long) = rated && dueDay <= day
+
+    fun rate(day: Long, known: Boolean): AtlasMark {
+        require(day >= 0)
+        if (!known) return copy(level = 0, lastDay = day, dueDay = day, misses = misses + 1)
+        // An early re-read is welcome, but must not inflate the interval or postpone a review.
+        if (rated && dueDay > day && level > 0) return copy(lastDay = day)
+        val next = (level + 1).coerceAtMost(5)
+        return copy(level = next, lastDay = day, dueDay = day + reviewDelay(next))
+    }
+}
+
+internal data class AtlasRoute(
+    val reviewed: Int, val today: Int, val due: List<AtlasCard>, val batch: List<AtlasCard>
+)
+
+internal class AtlasBook(
+    val course: Int, val chapters: List<AtlasChapter>, val scenes: List<AtlasScene>, val cards: List<AtlasCard>
+) {
+    val byCode = cards.associateBy { it.code }
+    val byScene = cards.groupBy { it.scene.code }
+    val byChapter = cards.groupBy { it.goal.chapter }
+    val scenesByChapter = scenes.groupBy { it.chapter }
+    val sceneIndex = scenes.associateBy { it.code }
+    val labCards = cards.filter { it.lab != null }.distinctBy { it.lab }
+    private val index by lazy {
+        StudyIndex(cards.map { card ->
+            val body = listOf(card.code, card.goal.label, card.goal.ability, card.scene.title,
+                card.question, card.explanation, card.lab?.title.orEmpty())
+            card.code to body.joinToString(" ").lowercase(Locale.ROOT)
+        })
+    }
+
+    fun search(query: String): List<AtlasCard> {
+        if (query.isBlank()) return cards
+        val codes = index.match(query)
+        return cards.filter { it.code in codes }
+    }
+
+    fun route(marks: Map<String, AtlasMark>, day: Long): AtlasRoute {
+        val reviewed = cards.filter { marks[it.code]?.rated == true }
+        val due = reviewed.filter { marks.getValue(it.code).due(day) }
+            .sortedWith(compareBy<AtlasCard> { marks.getValue(it.code).dueDay }
+                .thenByDescending { marks.getValue(it.code).misses })
+        val fresh = cards.filter { marks[it.code]?.rated != true }
+            .sortedByDescending { marks[it.code]?.pinned == true }
+        return AtlasRoute(
+            reviewed.size, reviewed.count { marks.getValue(it.code).lastDay == day },
+            due, (due.asSequence() + fresh.asSequence()).take(5).toList()
+        )
+    }
+}
+
+internal object StudyAtlas {
+    private val law by lazy { load(1, lawChapters, lawScenes, lawPrompts) }
+    private val equity by lazy { load(3, equityChapters, equityScenes, equityPrompts) }
+    fun book(course: Int): AtlasBook = when (course) {
+        1 -> law
+        3 -> equity
+        else -> throw IllegalArgumentException("Unsupported course")
+    }
+
+    private fun rows(block: String) = block.trim().lines().filter { it.isNotBlank() }.map { it.trim().split('|') }
+
+    private fun load(course: Int, overview: String, diagrams: String, prompts: String): AtlasBook {
+        val chapters = rows(overview).mapIndexed { index, fields ->
+            require(fields.size == 2)
+            AtlasChapter(index + 1, fields.first(), fields.last())
+        }
+        val goals = Outline.all(course, Outline.latest)
+        val scenes = rows(diagrams).map { fields ->
+            require(fields.size in 7..10) { "Invalid diagram: ${fields.first()}" }
+            val steps = fields.subList(4, fields.lastIndex).map {
+                require('：' in it) { "Missing label: $it" }
+                AtlasStop(it.substringBefore('：'), it.substringAfter('：'))
+            }
+            AtlasScene(fields[0], fields[1], Diagram.valueOf(fields[2]), fields[3], steps, fields.last())
+        }
+        val byScene = scenes.associateBy { it.code }
+        val codes = goals.map { it.code.substringBeforeLast('.') }.distinct()
+        require(scenes.map { it.code } == codes && chapters.size == goals.last().chapter)
+        require(scenes.all { it.related in byScene && it.related != it.code })
+        val cues = rows(prompts)
+        require(cues.map { it.first() } == goals.map { it.code }) { "Prompts and goals must agree in course $course" }
+        val cards = goals.mapIndexed { index, goal ->
+            val fields = cues[index]
+            require(fields.size == 3) { "Invalid prompt: ${goal.key}" }
+            AtlasCard(goal, byScene.getValue(goal.code.substringBeforeLast('.')), fields[1], fields[2])
+        }
+        return AtlasBook(course, chapters, scenes, cards)
+    }
+}
