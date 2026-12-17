@@ -181,4 +181,20 @@ class AtlasDeskTest {
         assertEquals(listOf(1, 4, 3, 2, 0).map(group::get), focusedRecall(group + group, marks, 81))
         assertTrue(focusedRecall(emptyList(), marks, 81).isEmpty())
     }
+
+    @Test fun openingTheParentDiagramWithinAChapterRoundDoesNotDiscardTheRound() {
+        val desk = open()
+        val section = AtlasPage.Section(a.scene.code)
+        desk.go(AtlasPage.Chapter(1))
+        desk.go(section)
+        desk.begin(listOf(a))
+        val original = desk.page
+        desk.go(section)
+        assertEquals(section, desk.page)
+        assertTrue(desk.back())
+        assertSame(original, desk.page)
+        desk.rate(a, true)
+        assertTrue(desk.back())
+        assertEquals(section, desk.page)
+    }
 }

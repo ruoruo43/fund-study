@@ -32,10 +32,11 @@ internal sealed interface AtlasPlot {
         }.joinToString("，")
     }
     data class Curve(
-        override val points: List<Double>, val firstYear: Int, val focus: Int, val unit: String
+        override val points: List<Double>, val first: Int, val focus: Int, val unit: String,
+        val xUnit: String = "年", val xLabel: String = "年数"
     ) : AtlasPlot {
-        fun tick(index: Int) = "${firstYear + index} 年 · ${points[index].display()}$unit"
-        override val summary get() = "横轴是年数。${tick(0)}，选中 ${tick(focus)}，${tick(points.lastIndex)}。"
+        fun tick(index: Int) = "${first + index} $xUnit · ${points[index].display()}$unit"
+        override val summary get() = "横轴是$xLabel。${tick(0)}，选中 ${tick(focus)}，${tick(points.lastIndex)}。"
     }
 }
 internal data class LabResult(
@@ -43,6 +44,7 @@ internal data class LabResult(
 )
 
 private fun Double.display(): String {
+    if (this == 0.0) return "0"
     val fixed = String.format(Locale.ROOT, "%,.2f", this)
     return fixed.trimEnd('0').removeSuffix(".")
 }
@@ -53,6 +55,22 @@ private val experiments by lazy {
     val years = LabControl("间隔", " 年", 1, 10, 2)
     val contribution = LabControl("累计实缴", " 万", 10, 200, 100)
     mapOf(
+        AtlasLab.UnitValue to Experiment(
+            listOf(LabControl("资产合计", " 万", 50, 200, 120), LabControl("负债合计", " 万", 0, 50, 20),
+                LabControl("总份额", " 万份", 10, 200, 80)),
+            listOf(LabPreset("份额翻倍", listOf(120, 20, 160)), LabPreset("负债减少", listOf(120, 10, 80))),
+            "假设同一类份额，资产和负债按同一时点计量。改变份额数量只模拟拆分或合并，不代表有人申购、赎回。"
+        ),
+        AtlasLab.Exposure to Experiment(
+            listOf(LabControl("甲的权重", "%", 0, 100, 50), LabControl("乙的跌幅", "%", 0, 40, 0)),
+            listOf(LabPreset("一起跌 20%", listOf(50, 20)), LabPreset("全部持有甲", listOf(100, 0))),
+            "初值 100 元，只持有甲、乙两种资产，甲下跌 20%，乙跌幅可调。未使用杠杆，不计费用、交易、分红，非投资建议。"
+        ),
+        AtlasLab.PriceEarnings to Experiment(
+            listOf(LabControl("可比市盈率", " 倍", 1, 24, 12), LabControl("同口径净利润", " 万", 1, 20, 5)),
+            listOf(LabPreset("倍数翻倍", listOf(24, 5)), LabPreset("利润翻倍", listOf(12, 10))),
+            "正盈利、可比公司、相同口径和期间的简式示例。实际估值需要考虑盈利质量、成长、风险与流动性等差异，不宜将负利润机械相乘。"
+        ),
         AtlasLab.Weight to Experiment(
             listOf(LabControl("收益指标占总分", "%", 10, 100, 50), LabControl("其中三年以上指标", "%", 80, 100, 80)),
             listOf(LabPreset("收益指标占 75%", listOf(75, 80))),
@@ -111,6 +129,27 @@ internal fun AtlasLab.evaluate(values: List<Int>): LabResult {
     val b = values[1].toDouble() / knobs[1].scale
     val c = values.getOrNull(2)?.toDouble() ?: 0.0
     return when (this) {
+        AtlasLab.UnitValue -> {
+            val result = StudyMath.unitValue(a, b, c)
+            LabResult("每份净值", "${result.display()} 元", "(${a.display()} − ${b.display()}) ÷ ${c.display()}",
+                "先从资产里扣除负债，再分摊到每份。只做份额拆分时，单位净值变化不等于总资产发生盈亏。",
+                AtlasPlot.Parts(listOf("基金资产净值", "负债"), listOf(a - b, b), " 万"))
+        }
+        AtlasLab.Exposure -> {
+            val loss = 100 * StudyMath.loss(a / 100.0, .2, b / 100.0)
+            LabResult("组合跌幅", "${loss.display()}%",
+                "${a.display()}% × 20% + ${(100 - a).display()}% × ${b.display()}%",
+                if (b == 20.0) "两者跌幅相同。改变权重也无法消除这次共同下跌的影响。"
+                else "每种资产贡献的损失与它的权重和跌幅都有关。分散持仓不能保证不亏损，试试同时下跌。",
+                AtlasPlot.Parts(listOf("剩余", "甲损失", "乙损失"), listOf(100 - loss, a * .2, (100 - a) * b / 100.0), " 元"))
+        }
+        AtlasLab.PriceEarnings -> {
+            val value = StudyMath.pe(a, b)
+            LabResult("简化股权估值", "${value.display()} 万元",
+                "${a.display()} × ${b.display()} = ${value.display()}",
+                "市盈率配股东口径净利润，得到股权价值，不是另需减债的企业价值。倍数或利润单独翻倍时，估值也翻倍。",
+                AtlasPlot.Curve((1..24).map { StudyMath.pe(it.toDouble(), b) }, 1, a.toInt() - 1, " 万", "倍", "市盈率"))
+        }
         AtlasLab.Weight -> {
             val value = 100 * StudyMath.combinedWeight(a / 100.0, b / 100.0)
             LabResult("中长期指标占总分", "${value.display()}%", "${a.display()}% × ${b.display()}% = ${value.display()}%",

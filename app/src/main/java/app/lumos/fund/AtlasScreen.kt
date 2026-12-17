@@ -44,7 +44,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
     val back = { if (!desk.back()) vm.back() }
     key(book.course, desk.launchId) {
         val holder = rememberSaveableStateHolder()
-        val id = if (page is AtlasPage.Round) "round" else page.toString()
+        val id = when {
+            page is AtlasPage.Round -> "round"
+            desk.withinRound -> "hint/" + page.toString()
+            else -> page.toString()
+        }
         holder.SaveableStateProvider(id) {
             Column(Modifier.fillMaxSize()) {
                 when (page) {

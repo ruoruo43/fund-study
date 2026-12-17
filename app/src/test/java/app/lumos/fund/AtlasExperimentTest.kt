@@ -35,6 +35,7 @@ class AtlasExperimentTest {
 
     @Test fun examplesAreReproducibleAndSpecificToTheQuestion() {
         val expected = mapOf(
+            AtlasLab.UnitValue to "1.25 元", AtlasLab.Exposure to "10%", AtlasLab.PriceEarnings to "60 万元",
             AtlasLab.Weight to "40%", AtlasLab.Units to "8,000 份", AtlasLab.Redemption to "9,950 元",
             AtlasLab.Equity to "80 万元", AtlasLab.Discount to "100 万元", AtlasLab.Ownership to "20%",
             AtlasLab.Timing to "10%", AtlasLab.Returns to "1.40 倍", AtlasLab.Waterfall to "10 万元"
@@ -68,5 +69,19 @@ class AtlasExperimentTest {
         assertTrue(law("4.5.c").any { it.url.contains("t20260616_27835") })
         assertTrue(equity("4.2.d").any { it.url.contains("c1653981") })
         assertTrue(equity("9.7.a").any { it.url.contains("c7616837") })
+    }
+
+    @Test fun navUsesOutstandingUnitsAndStressShowsSharedAndSpecificLosses() {
+        assertEquals(1.25, StudyMath.unitValue(120.0, 20.0, 80.0), 1e-9)
+        assertThrows(IllegalArgumentException::class.java) { StudyMath.unitValue(120.0, 20.0, 0.0) }
+        assertThrows(IllegalArgumentException::class.java) { StudyMath.unitValue(20.0, 120.0, 10.0) }
+        for (weight in 0..100) {
+            assertEquals(.2, StudyMath.loss(weight / 100.0, .2, .2), 1e-9)
+            assertEquals(.2 * weight / 100.0, StudyMath.loss(weight / 100.0, .2, .0), 1e-9)
+        }
+        assertThrows(IllegalArgumentException::class.java) { StudyMath.loss(.5, -.1, .2) }
+        assertEquals(60.0, StudyMath.pe(12.0, 5.0), 1e-9)
+        assertThrows(IllegalArgumentException::class.java) { StudyMath.pe(12.0, 0.0) }
+        assertEquals(AtlasLab.PriceEarnings, StudyAtlas.book(3).byCode.getValue("5.3.b").lab)
     }
 }

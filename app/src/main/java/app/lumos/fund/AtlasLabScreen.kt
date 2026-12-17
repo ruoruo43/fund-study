@@ -75,7 +75,8 @@ import kotlin.math.roundToInt
     LazyColumn(state = scroll, contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Column(Modifier.fillMaxWidth().background(Wash, cardShape).padding(16.dp)) {
-                Text(lab.prompt, fontSize = 16.sp, lineHeight = 24.sp, color = Ink, fontWeight = FontWeight.SemiBold)
+                Text(lab.prompt, fontSize = 16.sp, lineHeight = 24.sp, color = Ink, fontWeight = FontWeight.SemiBold,
+                    style = LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading))
                 Spacer(Modifier.height(10.dp))
                 Hint(result.label, color = Pine)
                 Text(result.value, color = Pine, fontSize = 29.sp, lineHeight = 38.sp,

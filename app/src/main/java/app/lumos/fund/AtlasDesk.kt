@@ -51,6 +51,7 @@ internal class AtlasDesk(
     val reading get() = snapshot.preferences[PREF_READING] == "1"
     private var stack by mutableStateOf<List<AtlasPage>>(listOf(AtlasPage.Home))
     val page get() = stack.last()
+    val withinRound get() = stack.any { it is AtlasPage.Round }
     var launchId by mutableLongStateOf(0L); private set
     fun syncDay() { day = clock() }
     fun marks(course: Int) = snapshot.records[course].orEmpty()
@@ -85,10 +86,14 @@ internal class AtlasDesk(
     }
 
     fun go(next: AtlasPage) {
-        val index = stack.indexOf(next)
+        // A diagram may already be the parent of a running round. Reopening it as a hint
+        // must not pop that round; only unwind duplicate pages within the active flow.
+        val anchor = if (next == AtlasPage.Home) 0 else stack.indexOfLast { it is AtlasPage.Round }.coerceAtLeast(0)
+        val branch = stack.drop(anchor)
+        val index = branch.indexOf(next)
         stack = when {
-            index >= 0 -> stack.take(index + 1)
-            stack.size >= 24 -> listOf(AtlasPage.Home) + stack.takeLast(22) + next
+            index >= 0 -> stack.take(anchor + index + 1)
+            branch.size >= 24 -> stack.take(anchor + 1) + branch.takeLast(22) + next
             else -> stack + next
         }
     }

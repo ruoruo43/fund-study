@@ -4,6 +4,12 @@ import kotlin.math.pow
 
 private const val metricsUrl = "https://ilpa.org/resources-tools/private-equity-101/private-equity-glossary/"
 internal enum class AtlasLab(val title: String, val prompt: String, val url: String, vararg val goals: String) {
+    UnitValue("基金份额净值", "份额数量翻倍，基金持有的资产会跟着翻倍吗？",
+        "https://www.investor.gov/introduction-investing/investing-basics/glossary/net-asset-value", "1/2.1.a"),
+    Exposure("分散与共同下跌", "一种资产下跌，和两种资产一起跌，损失有何不同？",
+        "https://www.investor.gov/introduction-investing/investing-basics/save-and-invest/diversify-your-investments", "1/6.2.d"),
+    PriceEarnings("市盈率估值", "净利润相同，市盈率提高一倍，股权估值变多少？",
+        "https://pages.stern.nyu.edu/~adamodar/pdfiles/eqnotes/packet2aold.pdf#page=5", "3/5.3.b"),
     Weight("考核权重的分母", "某项指标里的 80%，对应总分的多少？",
         "https://fg.amac.org.cn/governmentrules_3854/zcgz_zlgz/zlgz_gmjj/zlgz_gmjj_zhl/202606/t20260616_27835.html", "1/4.5.c"),
     Units("申购份额", "相同金额，净值翻倍后能买到多少份？",
@@ -13,9 +19,9 @@ internal enum class AtlasLab(val title: String, val prompt: String, val url: Str
     Equity("企业价值与股权价值", "经营性资产价值相同，净负债变化会怎样？",
         "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/definitions.html", "3/5.3.a"),
     Discount("一笔现金流的现值", "同一笔钱，晚一年收到会怎样？",
-        "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/lectures/cash.htm", "3/5.3.c"),
+        "https://pages.stern.nyu.edu/~adamodar/New_Home_Page/lectures/cash.htm", "3/5.3.c", "3/5.3.e"),
     Ownership("投前、投后与稀释", "投前估值和本轮增资，哪个才是计算持股的分母？",
-        "https://www.sec.gov/resources-small-businesses/glossary", "3/5.4.b", "3/5.3.b"),
+        "https://www.sec.gov/resources-small-businesses/glossary", "3/5.4.b"),
     Timing("回款时间与 IRR", "同样赚 21%，一年和两年收回有什么区别？",
         metricsUrl, "3/9.3.e"),
     Returns("DPI、RVPI 与 TVPI", "已分配和剩余价值之间挪动 30 万，总倍数会变吗？",
@@ -32,6 +38,25 @@ internal data class Redemption(val gross: Double, val fee: Double) { val net get
 /** Bounded classroom illustrations, not product quotes. Rates are decimals, not percentages. */
 internal object StudyMath {
     private fun nonNegative(vararg values: Double) = require(values.all { it.isFinite() && it >= 0.0 })
+
+
+    fun unitValue(assets: Double, liabilities: Double, units: Double): Double {
+        nonNegative(assets, liabilities, units)
+        require(assets >= liabilities && units > 0)
+        return (assets - liabilities) / units
+    }
+
+    /** Non-negative loss fractions of a two-asset, unlevered portfolio. */
+    fun loss(weightA: Double, lossA: Double, lossB: Double): Double {
+        require(weightA in 0.0..1.0 && lossA in 0.0..1.0 && lossB in 0.0..1.0)
+        return weightA * lossA + (1 - weightA) * lossB
+    }
+
+    fun pe(multiple: Double, earnings: Double): Double {
+        nonNegative(multiple, earnings)
+        require(multiple > 0.0 && earnings > 0.0)
+        return multiple * earnings
+    }
 
     fun combinedWeight(category: Double, withinCategory: Double): Double {
         require(category in 0.0..1.0 && withinCategory in 0.0..1.0)

@@ -72,7 +72,16 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget='17' }
     lint { abortOnError true; checkReleaseBuilds true }
-    testOptions { unitTests.returnDefaultValues = false }
+    testOptions {
+        unitTests.returnDefaultValues = false
+        if (project.hasProperty('exportAtlas')) {
+            unitTests.all { test ->
+                def output = project.layout.buildDirectory.dir("reports/study/${test.name}").get().asFile
+                test.systemProperty 'atlas.output', output.absolutePath
+                test.outputs.dir output
+            }
+        }
+    }
 }
 dependencies {
     implementation platform('androidx.compose:compose-bom:2025.04.01')
