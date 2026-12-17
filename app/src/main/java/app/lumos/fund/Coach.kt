@@ -105,19 +105,8 @@ class Coach(ctx:Context) {
         exam=e
         prefs.edit { putString("exam$s",e.json()) }
     }
-    fun due(data:SubjectData,records:Map<String,Record>):List<Spot> {
-        val today=day
-        return records.mapNotNull{(qid,r)->
-            if(r.times==0||qid in data.flags)return@mapNotNull null
-            val whenDue=nextReview(r)
-            if(whenDue>today)null else data.byId[qid]?.let{it to whenDue}
-        }.sortedBy{it.second}.map{it.first}
-    }
+    fun due(data:SubjectData,records:Map<String,Record>) = duePractice(data,records,day)
     fun dueCards(data:SubjectData)=data.topics.filter {t->memory[t.id]?.let{it.second<=day}==true }
-    fun weak(data:SubjectData,records:Map<String,Record>):List<WeakPoint> =
-        data.byFocus.mapNotNull{(key,items)->
-            val misses=items.sumOf { records[it.qid]?.wrong?:0 }
-            if(misses==0)null else WeakPoint(key,misses,items.sumOf{records[it.qid]?.times?:0},
-                items.sortedByDescending{records[it.qid]?.wrong?:0})
-        }.sortedByDescending { it.wrong.toDouble()/(it.attempts+3) }.take(12)
+    fun weak(data:SubjectData,records:Map<String,Record>) =
+        practiceWeakness(data,records).sortedByDescending { it.wrong.toDouble()/(it.attempts+3) }.take(12)
 }

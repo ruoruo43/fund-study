@@ -123,7 +123,7 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         lastLesson=progress.page(s)?.let(data.topicById::get)
         pinnedTopics=progress.savedTopics(s).intersect(data.topicById.keys)
         todayRound=state.round
-        session=null;lesson=null;book="";earlier=false;trail.clear()
+        session=null;lesson=null;book="";earlier=false;trail.clear();batchNonce=0
         examQuestion=null;activeLessonList=emptyList();showExam=false;showWeak=false
         reviewType=Review.Mistakes
         refresh()
@@ -234,6 +234,7 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         val add=if(next.size<10)(data.eligible-next.toSet()).shuffled().take(10-next.size) else emptyList()
         practice("随手练 10 题",next+add)
     }
+    internal var batchNonce by mutableIntStateOf(0); private set
     fun todayPractice(){
         if(busy)return
         syncDate()
@@ -241,15 +242,23 @@ class StudyModel(app:Application):AndroidViewModel(app) {
         val round=ongoingRound
         if(round!=null){
             perform{openQuestion("今日练习",round.items,round.next,round.picks,dailyDate=round.day)}
-        }else newDaily()
+        }else newDaily(replace=false)
     }
-    fun newDaily(){
+    fun newDaily(replace:Boolean=true){
         if(busy)return
         syncDate()
         val data=subject?:return
-        val batch=todaySet(data.eligible,records,coach.day,coach.goal,stats.today)
+        if(replace)batchNonce++
         val date=coach.day
-        if(batch.spots.isNotEmpty())perform{openQuestion("今日练习",batch.spots,0,dailyDate=date)}
+        val nonce=batchNonce
+        val goal=coach.goal
+        val done=stats.today
+        val current=records
+        perform {
+            val batch=withContext(Dispatchers.Default){dailyBatch(data,current,date,goal,done,nonce)}
+            if(batch.spots.isEmpty())throw UserError("这一科暂无可推荐的题目，可以先看学习地图。")
+            openQuestion("今日练习",batch.spots,0,dailyDate=date)
+        }
     }
     fun resume(){
         val data=subject?:return

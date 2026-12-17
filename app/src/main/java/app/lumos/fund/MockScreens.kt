@@ -107,9 +107,9 @@ import kotlinx.coroutines.delay
                 Hint("按编号和能力等级整理，点开可查看考点。",Modifier.padding(top=4.dp))
             }
             itemsIndexed(units,key={_,c->c.id}){i,c->
-                val goals=info.filter{it.chapter==i+1}
+                val goals=info.filter{it.chapter==c.number}
                 Group{
-                    EntryRow("第 ${i+1} 章  "+c.name,"${goals.size} 项",trailing=if(open==i)"收起" else "展开"){
+                    EntryRow("第 ${c.number} 章  "+c.name,"${goals.size} 项",trailing=if(open==i)"收起" else "展开"){
                         open=if(open==i)-1 else i
                     }
                     if(open==i)Column(Modifier.padding(start=16.dp,end=16.dp,bottom=18.dp)){
@@ -424,12 +424,7 @@ private fun dateLabel(time:Long)=Instant.ofEpochMilli(time).atZone(ZoneId.system
     val data=vm.subject!!
     val local=vm.records
     val stats=remember(local,data){
-        data.byFocus.mapNotNull{(name,spots)->
-            val done=spots.filter{it.qid !in data.flags}
-            val misses=done.sumOf{local[it.qid]?.wrong?:0}
-            if(misses==0)null else WeakPoint(name,misses,done.sumOf{local[it.qid]?.times?:0},
-                done.sortedByDescending{local[it.qid]?.wrong?:0})
-        }.sortedByDescending{it.wrong}
+        practiceWeakness(data,local).sortedByDescending{it.wrong}
     }
     var tab by rememberSaveable{mutableIntStateOf(0)}
     var high by rememberSaveable{mutableStateOf(true)}

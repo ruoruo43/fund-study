@@ -8,6 +8,17 @@ internal data class LessonUnit(val id:String,val title:String,val section:String
 internal data class Chapter(val course:Int,val paper:ExamPaper,val name:String,val units:List<LessonUnit>){
     val id:String get()="$course/"+paper.id
     val total get()=units.size
+    val number: Int = chapterOrder(paper.title)
+    private val sectionNumbers by lazy {
+        val names = units.map { it.section }.distinct()
+        val explicit = names.associateWith { name ->
+            sectionNumber.find(name.trim())?.groupValues?.get(1)?.let(::ordinal)
+        }
+        // Preserve ordinal fallback for libraries without any explicit section numbers.
+        if (explicit.values.all { it == null }) names.withIndex().associate { it.value to it.index + 1 }
+        else explicit.mapValues { it.value ?: -1 }
+    }
+    fun sectionOrdinal(title: String): Int = sectionNumbers[title] ?: -1
     fun completed(progress:Set<String>)=units.count{it.id in progress}
     fun resume(cursor:String?,progress:Set<String>):Int{
         val last=units.indexOfFirst{it.id==cursor}
@@ -17,9 +28,10 @@ internal data class Chapter(val course:Int,val paper:ExamPaper,val name:String,v
 }
 
 private val chapterTag=Regex("第\\s*([一二三四五六七八九十0-9]+)\\s*章")
-private fun chapterOrder(title:String)=chapterTag.find(title)?.groupValues?.get(1)?.let{
-    it.toIntOrNull()?:listOf("","一","二","三","四","五","六","七","八","九","十").indexOf(it)
-}?:-1
+private val sectionNumber = Regex("^第\\s*([一二三四五六七八九十0-9]+)\\s*节")
+private fun ordinal(value: String) = value.toIntOrNull()
+    ?: listOf("", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十").indexOf(value)
+private fun chapterOrder(title: String) = chapterTag.find(title)?.groupValues?.get(1)?.let(::ordinal) ?: -1
 private val sectionTag=Regex("^第[一二三四五六七八九十0-9]+节\\s*")
 internal fun syllabus(course:Int,papers:List<ExamPaper>,topics:List<Topic>):List<Chapter>{
     val indexed=topics.filter{it.chapter.isNotBlank()}.groupBy{chapterOrder(it.chapter)}

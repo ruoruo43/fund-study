@@ -172,14 +172,13 @@ internal fun designPaper(course:Int,year:Int,count:Int,seed:Long,chapters:List<C
     val selected=blueprint(course,year,count,seed,focus)
     val rng=Random(seed)
     val usage=mutableMapOf<String,Int>()
-    val sections=chapters.map{c->c.units.flatMap{it.topics}.distinctBy{it.id}.groupBy{it.section}.values.toList()}
+    val materials=CourseMaterials(chapters)
     val tasks=selected.map{(o,style)->
         val patch=Outline.referenceNote(o,year)
         if(patch!=null){
             Target(o.code,if(style==ItemStyle.Calculation)ItemStyle.Scenario else style,"update:"+o.code)
         }else {
-            val chapter=sections.getOrNull(o.chapter-1)?:throw UserError("找不到对应章节，请核对学习库。")
-            val candidates=MaterialIndex.get(o,chapter.getOrNull(o.section-1).orEmpty())
+            val candidates=materials.forGoal(o)
             val covered=candidates.shuffled(rng).maxByOrNull{
                 fit(o.label,it.title)-(usage[it.id]?:0)*6
             }?:throw UserError("本章缺少讲义材料。")

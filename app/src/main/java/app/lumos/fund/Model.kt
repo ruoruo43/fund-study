@@ -49,7 +49,7 @@ data class SubjectData(
     val byId:Map<String,Spot> = all.associateBy { it.qid }
     val topicById=topics.associateBy{it.id}
     val byCategory=papers.groupBy { it.category }
-    val byFocus=all.filter{it.hint.isNotBlank()}.groupBy { it.hint }
+    val byFocus=eligible.filter{it.hint.isNotBlank()}.groupBy { it.hint }
 }
 fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
 private val whitespace=Regex("\\s+")

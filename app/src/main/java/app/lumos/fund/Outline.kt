@@ -173,9 +173,8 @@ internal object Outline {
 }
 
 internal fun lessonUpdates(chapter:Chapter,unit:LessonUnit):List<Bulletin>{
-    val chapterNumber=Regex("第\\s*([一二三四五六七八九十0-9]+)\\s*章").find(chapter.paper.title)?.groupValues?.get(1)?:return emptyList()
-    val c=chapterNumber.toIntOrNull()?:listOf("","一","二","三","四","五","六","七","八","九","十").indexOf(chapterNumber)
-    val section=chapter.units.map{it.section}.distinct().indexOf(unit.section)+1
+    val c=chapter.number
+    val section=chapter.sectionOrdinal(unit.section)
     return (Outline.notes(chapter.course,Outline.latest)+Outline.basics(chapter.course)).filter{notice->
         notice.codes.any{it.startsWith("$c.$section.")}
     }

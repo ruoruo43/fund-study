@@ -79,8 +79,10 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
     var change by remember{mutableStateOf(false)}
     val complete=done>=goal
     val batch=if(complete)10 else minOf(goal-done,10)
-    val mix by produceState<TodaySet?>(null,logs,day,goal,course){
-        value=withContext(Dispatchers.Default){todaySet(course.eligible,logs,day,goal,done)}
+    val nonce=vm.batchNonce
+    val mix by produceState<TodaySet?>(null,logs,day,goal,course,done,nonce,round){
+        value=null
+        if(round==null)value=withContext(Dispatchers.Default){dailyBatch(course,logs,day,goal,done,nonce)}
     }
     val art by produceState<ImageBitmap?>(null){
         value=withContext(Dispatchers.IO){vm.library.art(R.drawable.planner)}
@@ -109,10 +111,11 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
             }
         }
         val fresh=mix?.fresh?:0
-        val old=batch-fresh
+        val old=(mix?.spots?.size?:batch)-fresh
         val summary=when{
             round!=null->"本组已答 ${round.answered} / ${round.items.size} 题"
             mix==null->"本组 $batch 题"
+            mix?.spots?.isEmpty()==true->"暂无可推荐题目"
             old==0->"$fresh 道新题"
             fresh==0->"复习 $old 题"
             else->"复习 $old 题  ·  新学 $fresh 题"
