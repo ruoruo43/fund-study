@@ -13,7 +13,7 @@
     find:"M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2 6 6 6",
     moon:"M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z",
     sun:"M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2",
-    menu:"M3 6h18M3 12h18M3 18h18",close:"M5 5l14 14M19 5 5 19",
+    settings:"M4 7h16M4 17h16M9 3v8M15 13v8",menu:"M3 6h18M3 12h18M3 18h18",close:"M5 5l14 14M19 5 5 19",
     note:"M14 5H5q-2 0-2 2v12q0 2 2 2h12q2 0 2-2v-6M11 11l8-8 3 3-8 8-4 1z",
     check:"M4 12l5 5L20 6",repeat:"M20 7a9 9 0 1 0 1 9M20 2v6h-6",
     spark:"M11 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM19 2v5M16.5 4.5h5",
@@ -46,9 +46,9 @@
   for(const c of data.courses) last[c.id]=c.cards.find(x=>x.code===saved.last?.[c.id])?.code||c.cards[0].code;
   let card=book.cards.find(x=>x.code===last[book.id]);
   let scene=book.diagrams.find(x=>x.section===card.section);
-  let mode="map", focus=0, read=!!saved.read, dark=saved.dark??matchMedia("(prefers-color-scheme: dark)").matches;
+  let mode="home", focus=0, read=!!saved.read, dark=saved.dark??matchMedia("(prefers-color-scheme: dark)").matches;
   let revealed=false, rated=false, openNote=false, round=null, lab=null, ticks=[], query="", filter="全部";
-  let toggles=new Set(), drafts=new Map(), timer;
+  let toggles=new Set(), drafts=new Map(), extras=new Set(), visited=new Set(Array.isArray(saved.visited)?saved.visited:[]), timer;
   const marked=c=>marks[c.id]||{};
   const isDue=c=>marked(c).lastDay>=0 && marked(c).dueDay<=day();
   const plan=()=>StudyEngine.route(book,marks,day());
@@ -58,7 +58,7 @@
   const showStatus=()=>{$("#status").textContent=persistent?"":"当前浏览器不允许保存。本次记录仅在这个窗口打开期间有效。"};
   function save() {
     if(!persistent)return;
-    try{localStorage.setItem(storageKey,JSON.stringify({course:book.id, marks, last, read, dark}))}
+    try{localStorage.setItem(storageKey,JSON.stringify({course:book.id, marks, last, read, dark, visited:[...visited]}))}
     catch{persistent=false;showStatus()}
   }
   function toast(message) {
@@ -77,49 +77,65 @@
   function rail() {
     const previous=$("#chapters")?.scrollTop||0;
     const section=chapter().number;
-    const p=plan();
-    const nav=[["map","map","学习地图",book.diagrams.length],["labs","lab","图解实验",bookLabs().length],["library","cards","考点卡片",book.cards.length]];
+    const nav=[["home","map","学习首页"],["labs","lab","图解实验"],["library","cards","考点卡片"]];
     $("#menu").innerHTML=`
       <div id="logo">
-        ${art("sail","mark")}
-        <span class="wordmark">知屿</span><span class="muted">图解课堂</span>
+        ${art("sail","mark")}<span class="wordmark">知屿</span>
         ${tool("menu","close","收起目录","","mobile-only")}
       </div>
-      <div class="menu-switch">${data.courses.map(c=>button("course",c.id,h(c.label),c===book?"chosen":"",`aria-pressed="${c===book}"`)).join("")}</div>
-      ${button("search","",icon("find")+"搜索考点、笔记、编号","menu-search","aria-keyshortcuts='Control+k'")}
-      <nav id="nav" aria-label="视图">${nav.map(([id,symbol,title,n])=>button("mode",id,icon(symbol)+title+`<span class="num">${n}</span>`,mode===id?"active":"",mode===id?'aria-current="page"':"")).join("")}</nav>
-      <div class="menu-label">章节路径</div>
+      <div class="menu-switch" aria-label="切换科目">${data.courses.map(c=>button("course",c.id,h(c.label),c===book?"chosen":"",`aria-pressed="${c===book}"`)).join("")}</div>
+      <nav id="nav" aria-label="学习入口">${nav.map(([id,symbol,title])=>button("mode",id,icon(symbol)+title,mode===id?"active":"",mode===id?'aria-current="page"':"")).join("")}</nav>
+      <div class="menu-label">章节</div>
       <div id="chapters">
         ${book.chapters.map(ch=>{
           const diagrams=book.diagrams.filter(d=>d.section.startsWith(ch.number+"."));
           const on=section===ch.number && mode==="map";
-          return button("section",diagrams[0].section,`${art(visual.chapters[book.id][ch.number-1])}<b style="flex:1">${h(ch.label)}</b>${icon("chevron")}`,"chapter "+(on?"active":""))+
+          return button("section",diagrams[0].section,`<span class="num">${ch.number}</span><b>${h(ch.label)}</b>${icon("chevron")}`,"chapter "+(on?"active":""))+
             (on?`<div class="children">${diagrams.map(d=>button("section",d.section,`<span class="num">${d.section}</span>${h(d.title)}`,"section "+(d===scene?"selected":""),d===scene?'aria-current="step"':"")).join("")}</div>`:"")
         }).join("")}
-      </div>
-      <div id="mastery">
-        <div class="between"><b class="label">自评进度</b><small class="num">${p.reviewed} / ${book.cards.length}</small></div>
-        ${track(p.reviewed,book.cards.length)}
-        <div class="between"><small>今天已评 ${p.today} 张</small>${button("filter","待回忆","待回忆 "+p.due.length,"textbtn")}</div>
-        ${button("backup","",icon("cards")+" 图解记录备份","textbtn full")}
       </div>`;
     $("#chapters").scrollTop=previous;
     const active=$("#chapters .selected");
     if(active && innerWidth>1020)active.scrollIntoView({block:"nearest"});
   }
   function topbar() {
-    const p=plan();
-    const nextBatch=p.batch.length>0;
     $("#top").innerHTML=`
       <div class="crumbs">${tool("menu","menu","打开目录","","mobile-only")}
-        <strong>${h(book.label)}</strong>${icon("chevron")}<small>${h(book.name)}</small><small class="sep">·</small><small>${data.edition} 年考纲</small>
+        <strong>${h(book.label)}</strong>
+        ${mode==="home"?"":button("mode","home","学习首页","textbtn top-home mobile-only")}
       </div>
       <div class="row">
-        ${tool("search","find","搜索","","mobile-only")}
-        ${tool("tone",dark?"sun":"moon",dark?"浅色模式":"深色模式")}
-        ${button(nextBatch?"begin":"mode",nextBatch?"":"library",icon("repeat")+(nextBatch?"回忆 "+p.batch.length+" 张":"自由回看"),"primary")}
+        ${tool("search","find","搜索考点和笔记","","","aria-keyshortcuts='Control+k'")}
+        ${tool("settings","settings","设置")}
       </div>`;
     showStatus();
+  }
+  const fold=(id,title,open,body,sub="")=>`
+    <section class="plainfold">
+      ${button("fold",id,`<span><b>${h(title)}</b>${sub?` <small>${h(sub)}</small>`:""}</span>${icon("chevron")}`,
+        "fold-head",`aria-expanded="${open}" aria-controls="fold-${id}"`)}
+      <div id="fold-${id}"${open?"":" hidden"}>${open?body():""}</div>
+    </section>`;
+  const quiet=(a,v,title,detail="",symbol="")=>button(a,v,`${symbol?icon(symbol):""}<span><b>${h(title)}</b>${detail?`<small>${h(detail)}</small>`:""}</span>${icon("chevron")}`,"quiet-line");
+  function homeView() {
+    const p=plan();
+    return `<div class="focus-page landing">
+      <header class="focus-title"><h1>学习</h1><p>${h(book.name)}</p></header>
+      <section class="start-card">
+        <div class="between"><div><small>${visited.has(book.id)||last[book.id]!==book.cards[0].code?"上次学到":"从这里开始"}</small>
+          <h2>${h(scene.title)}</h2><p>第 ${chapter().number} 章 · ${h(scene.section)}</p></div>
+          ${art("sail")}</div>
+        ${button("section",scene.section,"继续学习","primary")}
+      </section>
+      <div class="plain-list">
+        ${p.batch.length?quiet("begin","","回忆 "+p.batch.length+" 张",p.due.length?p.due.length+" 张已到期":"","repeat"):""}
+        <div class="mobile-only">${quiet("mode","labs","图解实验","","lab")}</div>
+      </div>
+      ${fold("records","我的记录",extras.has("records"),()=>`
+        ${quiet("filter","已收藏","我的收藏","","star")}${quiet("filter","我的笔记","我的笔记","","note")}
+        ${quiet("filter","待回忆","待回忆",p.due.length+" 张")}
+        <div id="mastery"><small>已自评 ${p.reviewed} / ${book.cards.length}</small>${track(p.reviewed,book.cards.length)}</div>`)}
+    </div>`;
   }
   // All scene state is local to this view; it never enters marks, quiz statistics or backups.
   const visual = JSON.parse($("#art").textContent);
@@ -136,15 +152,14 @@
   const pressed=(on)=>`aria-pressed="${on}"`;
   function thought() {
     const t=task(), ok=picked===t.answer;
-    const corner=scene.type==="Check"?t.images[0]:"compass";
     return `<section class="thinking">
-      <div class="between"><div class="row">${art(corner)}<strong>想一想</strong></div><small>不计入做题次数</small></div>
       <p>${h(t.prompt)}</p>
       <div class="pick">${t.choices.map((label,i)=>{
         const yes=picked!==-1 && i===t.answer, no=picked===i && !yes;
         return button("case",i,`<span>${yes?icon("check"):no?icon("close"):i===0?"A":"B"}</span>${h(label)}`,
           yes?"yes":no?"no":"",pressed(picked===i));
       }).join("")}</div>
+      <small>不计入做题次数</small>
       <div class="why" aria-live="polite">${picked>=0?`<strong>${ok?"对了。":"再想一步："}</strong>${h(t.why)}`:""}</div>
       </section>`;
   }
@@ -244,7 +259,7 @@
     const graphic=uid()==="1/1.1"?trade():scene.type==="Compare"?compare():
         scene.type==="Check"?checkpoints():illustratePath();
     live=false;
-    return scene.type==="Check"?thought()+graphic:graphic+thought();
+    return graphic+fold("case","情境练习",extras.has("case"),thought);
   }
   function voteButtons(label) {
     return `<div class="vote">${button("vote","0","还没想起","secondary")}${button("vote","1","能说清","primary")}</div><small>${label}</small>`;
@@ -261,7 +276,7 @@
         </div>
       </div>
       <div class="stack narrow-gap"><h3 class="prompt-title">${h(card.title)}</h3><p class="ask">${h(card.question)}</p></div>
-      ${!revealed?button("reveal","","查看思路","primary full")+`<small>先试着回答。翻看不计次数，自评不会改变题库成绩。</small>`:
+      ${!revealed?button("reveal","","查看思路","primary full")+`<small>自评不计入做题次数。</small>`:
         `<div class="answer" aria-live="polite"><strong>参考思路</strong><p>${h(card.answer)}</p></div>
         ${supplement?`<details><summary>${h(supplement.title)}</summary><p>${h(supplement.text)}</p></details>`:""}
         ${rated?`<div class="between"><strong class="good">自评已保存 · ${next(card)}</strong>${button("another","","下一张 "+icon("next"),"textbtn")}</div>`:voteButtons("没想起的卡片会留在待回忆里。提前复习不推迟原定日期。")}`}
@@ -269,39 +284,37 @@
         <textarea maxlength="600" rows="4" id="my-note" placeholder="用自己的话记下关键区别…">${h(text)}</textarea>
         <div class="between">${button("discard","","放弃修改","textbtn")}${button("save","","保存笔记","secondary")}</div></div>`:
         m.note&&revealed?`<p class="note">${h(m.note)}</p>`:""}
-      <div class="between"><small>${next(card)}</small>
-        ${button("note","",m.note?"编辑笔记":"写笔记","textbtn")}</div>
+      ${m.lastDay>=0?`<small>${next(card)}</small>`:""}
       <details class="sources"><summary>核对来源 · ${card.references.length} 条</summary>${card.references.map(r=>source(r.title,r.url)).join("")}</details>
     </section>`;
   }
-  const cueList=cards=>`<section class="card cue-list"><h3>本节考点 <small>${cards.length} 项</small></h3>${cards.map(c=>button("card",c.code,`<span class="code num">${h(c.code)}</span><strong>${h(c.title)}</strong>${c.experiment?icon("lab"):""}<span class="ability">${isDue(c)?"待回忆":h(c.ability)}</span>`,"cue-row "+(card===c?"active":""),`aria-pressed="${card===c}"`)).join("")}</section>`;
+  const cueList=cards=>`<section class="cue-list" aria-label="本节考点">${cards.map(c=>button("card",c.code,`<span class="code num">${h(c.code)}</span><strong>${h(c.title)}</strong>${c.experiment?icon("lab"):""}<span class="ability">${isDue(c)?"待回忆":h(c.ability)}</span>`,"cue-row "+(card===c?"active":""),`aria-pressed="${card===c}"`)).join("")}</section>`;
   function mapView() {
     const list=inSection(scene);
     const linked=book.diagrams.find(s=>s.section===scene.related);
     const index=book.diagrams.indexOf(scene);
     const experiments=Array.from(new Set(list.filter(c=>c.experiment).map(c=>c.experiment)));
-    const arrows=tool("offset","prev","上一节",-1,"",index===0?"disabled":"")+tool("offset","next","下一节",1,"",index===book.diagrams.length-1?"disabled":"");
-    return `<div class="headline between">
-      <div><small>第 ${chapter().number} 章　${h(chapter().label)}　/　${h(scene.label)}</small><h1>${h(scene.section)}　${h(scene.title)}</h1></div>
-      <div class="row"><small class="next-label">${index+1} / ${book.diagrams.length}</small>${arrows}</div>
-      </div>
-      <div class="grid">
-        <div class="stack">
-          <article class="card diagram">
-            <div class="intro"><div class="between">
-              <h2>${h(scene.focus)}</h2>
-              <div class="toggle">${button("reading","0","图解",read?"":"on",pressed(!read))}${button("reading","1","顺序阅读",read?"on":"",pressed(read))}</div>
-            </div></div>
-            <div id="visual">${mapGraphic()}</div>
-          </article>
-          ${experiments.map(id=>button("lab",id,`${art("chart")}<div><small>图解实验 · 滑动参数</small><b>${h(labs.get(id).title)}</b></div>${icon("next")}`,"card jump")).join("")}
-          ${button("section",linked.section,`${art("sail")}<div><small>串起来学</small><b>${linked.section}　${h(linked.title)}</b><small>${h(linked.focus)}</small></div>${icon("chevron")}`,"card jump")}
-          <div class="between flex-small">${source("协会考纲（PDF）",book.source)}${button("begin","section","本节回忆 · "+Math.min(list.length,5)+" 张","secondary")}</div>
-        </div>
-        <div class="stack">${cue()}${cueList(list)}</div>
-      </div>`;
+    return `<div class="focus-page lesson">
+      <div class="headline between"><h1>${h(scene.section)}　${h(scene.title)}</h1>
+        ${button("reading",read?"0":"1",read?"返回图解":"顺序阅读","textbtn")}</div>
+      <article class="card diagram">
+        <div class="intro"><h2>${h(scene.focus)}</h2></div>
+        <div id="visual">${mapGraphic()}</div>
+      </article>
+      ${fold("recap","本节回顾",extras.has("recap"),()=>`<div class="recap-body stack">
+        ${button("begin","section","本节回忆 · "+Math.min(list.length,5)+" 张","secondary")}
+        ${read?"":cueList(list)}${extras.has("cue")?cue():""}
+      </div>`,read?"":list.length+" 个考点")}
+      <nav class="between next-links" aria-label="图解顺序">
+        ${button("offset",-1,icon("prev")+"上一节","textbtn",index===0?"disabled":"")}
+        ${button("offset",1,"下一节"+icon("next"),"textbtn",index===book.diagrams.length-1?"disabled":"")}
+      </nav>
+      ${fold("related","相关内容",extras.has("related"),()=>`
+        ${experiments.map(id=>quiet("lab",id,labs.get(id).title,"图解实验","lab")).join("")}
+        ${quiet("section",linked.section,linked.section+"　"+linked.title,"关联图解")}
+        <p class="source-line">${source("核对协会考纲（PDF）",book.source)}</p>`)}
+    </div>`;
   }
-
 
   const fmt=StudyEngine.fmt;
   const labIcons={"UnitValue":"fund","Exposure":"shield","PriceEarnings":"issuer","Weight":"scales","Units":"certificate","Redemption":"coins","Equity":"bank","Discount":"clock","Ownership":"partners","Timing":"calendar","Returns":"chart","Waterfall":"ledger"};
@@ -385,10 +398,11 @@
     $("#lab-report").innerHTML=`
       <div class="between lab-head">
         <div><small>${h(lab.presets[0].reading.label)}</small><div class="lab-result${result.value.startsWith("-")?" loss":""}" role="status">${h(result.value)}</div></div>
-        ${art(lab.id==="Timing"?"clock":labIcons[lab.id])}<div class="calc">${h(result.formula)}</div>
+
       </div>
-      ${plot(result)}
-      <div class="guide"><strong>怎么理解</strong><p>${h(result.meaning)}</p></div>`;
+      ${plot(result)}`;
+    const explanation=$("#lab-explain");
+    if(explanation)explanation.innerHTML=`<p>${h(result.meaning)}</p><p class="calc">${h(result.formula)}</p><small>${h(lab.assumption)} · ${source("查阅依据",lab.source)}</small>`;
     document.querySelectorAll(".preset button").forEach((el,i)=>{
       const chosen=lab.presets[i].ticks.every((n,j)=>n===ticks[j]);
       el.classList.toggle("on",chosen);
@@ -403,28 +417,23 @@
   }
   function labView() {
     const related=book.cards.filter(c=>c.experiment===lab.id);
-    return `<div class="headline between"><div><small>图解实验　/　${bookLabs().length} 个场景</small><h1>${h(lab.title)}</h1></div>
-        ${button("preset","0",icon("repeat")+"重置","secondary")}</div>
-      <div class="labgrid">
-        <nav class="card labnav" aria-label="实验场景">
-          ${bookLabs().map((l,i)=>button("lab",l.id,`${art(labIcons[l.id])}
-            <div><b>${h(l.title)}</b><small>${h(l.presets[0].reading.label)}</small></div>`,
-            "lab-link "+(l===lab?"active":""),l===lab?'aria-current="step"':"")).join("")}
-        </nav>
-        <div class="stack">
-          <section class="card pad stack">
-            <h2>${h(lab.prompt)}</h2>
-            <div class="preset">${lab.presets.map((preset,i)=>button("preset",i,h(preset.title))).join("")}</div>
-            <div class="inputs">${lab.controls.map((k,i)=>`<div class="knob">
-              <label for="knob${i}">${h(k.label)}</label>
-              <input type="range" id="knob${i}" min="${k.min}" max="${k.max}" step="1" value="${ticks[i]}" data-knob="${i}">
-              <output id="out${i}" for="knob${i}"></output></div>`).join("")}</div>
-            <div id="lab-report"></div>
-            <small>情景假设：${h(lab.assumption)}　${source("查阅依据",lab.source)}</small>
-          </section>
-          ${related.map(c=>button("card",c.code,`<span class="tile soft">${icon("cards")}</span><div><small>关联考点 · ${h(c.code)}</small><b>${h(c.title)}</b></div>${icon("next")}`,"card jump")).join("")}
-        </div>
-      </div>`;
+    return `<div class="focus-page">
+      <div class="headline between"><h1>${h(lab.title)}</h1>${button("preset","0","重置","textbtn")}</div>
+      ${fold("labs","切换实验",extras.has("labs"),()=>`<nav class="lab-list" aria-label="实验场景">${bookLabs().map(l=>
+        button("lab",l.id,`<b>${h(l.title)}</b>${icon("chevron")}`, "quiet-line lab-link"+(l===lab?" active":""),
+          l===lab?'aria-current="step"':"")).join("")}</nav>`)}
+      <section class="card pad stack">
+        <h2>${h(lab.prompt)}</h2>
+        <div id="lab-report"></div>
+        <div class="preset">${lab.presets.map((preset,i)=>button("preset",i,h(preset.title))).join("")}</div>
+        <div class="inputs">${lab.controls.map((k,i)=>`<div class="knob">
+          <label for="knob${i}">${h(k.label)}</label>
+          <input type="range" id="knob${i}" min="${k.min}" max="${k.max}" step="1" value="${ticks[i]}" data-knob="${i}">
+          <output id="out${i}" for="knob${i}"></output></div>`).join("")}</div>
+      </section>
+      ${fold("reason","原理与计算",extras.has("reason"),()=>`<div id="lab-explain"></div>`)}
+      ${fold("labcards","对应考点",extras.has("labcards"),()=>related.map(c=>quiet("card",c.code,c.title,c.code)).join(""))}
+    </div>`;
   }
   const filters={
     "全部":()=>true,"待回忆":isDue,"没评过":c=>!(marked(c).lastDay>=0),
@@ -453,9 +462,10 @@
       <section class="stack">
         <div class="card pad stack">
           <input type="search" id="find" placeholder="输入关键词、考点编号或笔记…" aria-label="搜索本科考点、编号和笔记" value="${h(query)}">
-          <div class="between flex-wrap"><div class="row flex-wrap">${Object.keys(filters).map(name=>button("filter",name,h(name),filter===name?"primary":"secondary",`aria-pressed="${filter===name}"`)).join("")}</div>
+          <div class="between flex-wrap"><div class="row flex-wrap">${["全部","待回忆","已收藏","我的笔记"].map(name=>button("filter",name,h(name),filter===name?"secondary":"textbtn",`aria-pressed="${filter===name}"`)).join("")}</div>
             <span class="label" role="status" id="result-count"></span>
           </div>
+          ${fold("filters","其他筛选",extras.has("filters"),()=>`<div class="row flex-wrap">${["没评过","考纲变化","有实验"].map(name=>button("filter",name,h(name),filter===name?"secondary":"textbtn",`aria-pressed="${filter===name}"`)).join("")}</div>`)}
         </div>
         <div class="shelf" id="result-list"></div>
       </section>`;
@@ -528,6 +538,14 @@
     toast("已新增 "+rows.length+" 张卡的图解记录"+(persistent?"":"，仅本窗口内有效"));
   }
 
+  const settings=$("#settings");
+  function paintSettings() {
+    settings.innerHTML=`<div class="stack"><div class="between"><h2>设置</h2>${tool("closeSettings","close","关闭设置")}</div>
+      ${quiet("tone","",dark?"切换到浅色":"切换到深色","",dark?"sun":"moon")}
+      ${quiet("backup","","图解记录备份","","cards")}
+      <details><summary>关于图解课堂</summary><p>本机记录与 Android 分开保存，可用备份互转。图解不是协会原题，不计入做题次数。点击来源链接才会打开外部网站。</p></details>
+    </div>`;
+  }
   const dialog=$("#round");
   function startRound(queue) {
     if (!queue.length) return;
@@ -580,17 +598,22 @@
       render();
     }
   }
-  function choose(c) {
+  function choose(c, recordVisit=true) {
     if (!c) return;
     if(dialog.open){round=null;dialog.close()}
+    const different=scene.section!==c.section;
+    if(different){ extras.delete("case"); extras.delete("recap"); extras.delete("cue"); extras.delete("related"); }
     card=c;
     scene=book.diagrams.find(s=>s.section===card.section);
+    if(recordVisit)visited.add(book.id);
     last[book.id]=c.code;
-    focus=0;picked=-1;pair=[0,1];live=false;toggles.clear();revealed=false;rated=false;openNote=drafts.has(c.id);
+    if(different){focus=0;picked=-1;pair=[0,1];live=false;toggles.clear();}
+    revealed=false;rated=false;openNote=drafts.has(c.id);
     mode="map";
     save();
   }
   function openLab(item) {
+    if(lab!==item){extras.delete("reason");extras.delete("labcards");}
     lab=item||bookLabs()[0];
     ticks=[...lab.presets[0].ticks];
     mode="labs";
@@ -598,11 +621,9 @@
   function render() {
     document.documentElement.dataset.tone=dark?"dark":"light";
     rail();topbar();
-    $("#content").innerHTML=mode==="map"?mapView():mode==="labs"?labView():libraryView();
+    $("#content").innerHTML=mode==="home"?homeView():mode==="map"?mapView():mode==="labs"?labView():libraryView();
     if(mode==="labs"){
       labReport();
-      const active=$(".labnav .active");
-      if(active) active.parentNode.scrollLeft=active.offsetLeft-active.parentNode.offsetLeft-12;
     }
     if(mode==="library")searchResults();
   }
@@ -618,15 +639,24 @@
     if (action==="menu")return menu(!expanded);
     if (expanded)menu(false);
     switch (action) {
-      case "backup":return openBackup();
+      case "settings":paintSettings();return settings.showModal();
+      case "closeSettings":return settings.close();
+      case "fold":
+        if(extras.has(value))extras.delete(value);else extras.add(value);
+        if(value==="case"){ $("#visual").innerHTML=mapGraphic(); }
+        else render();
+        $(`[data-a="fold"][data-v="${value}"]`)?.focus({preventScroll:true});
+        return;
+      case "backup":if(settings.open)settings.close();return openBackup();
       case "import":return chooser.click();
       case "export":return exportBackup();
       case "cancelBackup":return exchange.close();
       case "confirmBackup":return importBackup();
       case "course":
         book=data.courses.find(c=>c.id===Number(value));
-        query="";filter="全部";lab=null;
-        choose(book.cards.find(c=>c.code===last[book.id]));
+        query="";filter="全部";lab=null;extras.clear();focus=0;picked=-1;pair=[0,1];live=false;toggles.clear();
+        choose(book.cards.find(c=>c.code===last[book.id]),false);
+        mode="home";
         break;
       case "section":
         choose(book.cards.find(c=>c.section===value));
@@ -640,7 +670,7 @@
         if(value==="labs" && !lab)openLab();
         else mode=value;
         break;
-      case "lab":openLab(labs.get(value));break;
+      case "lab":openLab(labs.get(value));extras.delete("labs");break;
       case "point": {
         const spec=lab.presets[0].reading.plot, n=Number(value);
         const axis={Timing:1,Discount:2,PriceEarnings:0}[lab.id];
@@ -661,7 +691,7 @@
       case "tone":
         dark=!dark;save();
         document.documentElement.dataset.tone=dark?"dark":"light";
-        topbar();return;
+        topbar();if(settings.open)paintSettings();return;
       case "toggle":
       case "focus":
       case "pair":
@@ -685,9 +715,9 @@
       }
       case "reading":read=value==="1";save();scroll=false;break;
       case "card":
-        choose(book.cards.find(c=>c.code===value));target="#cue";break;
+        choose(book.cards.find(c=>c.code===value));extras.add("recap");extras.add("cue");target="#cue";break;
       case "another":
-        choose(book.cards[(book.cards.indexOf(card)+1)%book.cards.length]);target="#cue";break;
+        choose(book.cards[(book.cards.indexOf(card)+1)%book.cards.length]);extras.add("recap");extras.add("cue");target="#cue";break;
       case "pin":
         marks[card.id]={...marked(card),pinned:!marked(card).pinned};
         save();toast(marked(card).pinned?"已收藏":"已取消收藏");
@@ -710,7 +740,7 @@
     render();
     if(action==="reveal")$('#cue [data-a="vote"]')?.focus({preventScroll:true});
     if(target==="#find" || target==="#my-note")$(target).focus();
-    if(target==="#cue" && innerWidth<=795)$("#cue").scrollIntoView({block:"start"});
+    if(target==="#cue")$("#cue")?.scrollIntoView({block:"start"});
     else if (scroll && target!=="#my-note")window.scrollTo(0,0);
   }
   document.addEventListener("click",event=>{
@@ -729,7 +759,7 @@
     }
   });
   document.addEventListener("keydown",event=>{
-    if(dialog.open||exchange.open)return;
+    if(dialog.open||exchange.open||settings.open)return;
     if(event.key==="Escape" && $("#shell").classList.contains("expanded"))menu(false);
     if((event.ctrlKey||event.metaKey) && event.key.toLowerCase()==="k"){
       event.preventDefault();dispatch("search","");

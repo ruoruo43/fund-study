@@ -89,7 +89,7 @@ private fun AtlasMark.nextLabel(day: Long): String {
             item {
                 Column {
                     Primary("查看思路", { reveal = true })
-                    Hint("翻看不计次数。自评只安排下次回忆，不影响题库正确率。", Modifier.padding(top = 9.dp))
+                    Hint("自评不计入做题次数。", Modifier.padding(top = 9.dp))
                 }
             }
         } else {
@@ -144,30 +144,27 @@ private fun AtlasMark.nextLabel(day: Long): String {
                 }
             }
         }
-        if (reveal || run == null) item {
-            Column {
-                Subhead("我的笔记", if (note.isBlank()) "写笔记" else "编辑") { edit = true }
-                if (note.isBlank()) Hint("记下容易混淆的地方，下一次用自己的话复述。")
-                else if (!reveal) Hint("已写笔记，查看思路后显示。")
+        if ((reveal || run == null) && note.isNotBlank()) item {
+            QuietFold("我的笔记", symbol = StudyIcons.notebookPen) {
+                if (!reveal) Hint("查看思路后显示已写笔记。")
                 else SelectionContainer {
-                    Text(note, Modifier.fillMaxWidth().background(Wash, controlShape).padding(14.dp), color = Ink,
+                    Text(note, Modifier.fillMaxWidth().padding(8.dp), color = Ink,
                         fontSize = size.sp, lineHeight = (size + 10).sp)
                 }
             }
         }
-        if (vm.installed && (reveal || run == null)) item { LinkedMaterial(vm, card) }
-        if (reveal) item {
-            Column {
-                Subhead("核对来源")
-                Hint("图解与答案为自学整理。考纲规定范围和能力要求，不提供这些自评题的官方答案。")
+        if (reveal || run == null) item {
+            QuietFold("资料与来源") {
+                if (vm.installed) LinkedMaterial(vm, card)
                 card.sources().forEach { SourceLink(it.title, it.url) }
+                Hint("自学整理，不是协会原题或官方答案。")
             }
         }
         if (run == null) item {
             val remaining = book.byScene.getValue(card.scene.code)
             val next = remaining.getOrNull(remaining.indexOf(card) + 1)
-            if (next != null) Primary("下一个 · ${next.goal.label}", { desk.go(AtlasPage.Cue(next.code)) })
-            else RecallGroup(desk, remaining, "本节")
+            if (next != null) QuietRow("下一张考点卡", next.goal.label) { desk.go(AtlasPage.Cue(next.code)) }
+            else QuietRow("回到本节图解") { desk.go(AtlasPage.Section(card.scene.code)) }
         }
     }
     if (edit) NoteEditor(desk, card) { edit = false }

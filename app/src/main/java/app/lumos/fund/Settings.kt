@@ -31,7 +31,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import java.net.URI
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
@@ -43,33 +42,26 @@ import androidx.compose.ui.semantics.semantics
     Column{
         Top("设置",vm::back)
         LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(14.dp)){
-            item{
-                Row(Modifier.fillMaxWidth().clip(cardShape).background(Mist).padding(18.dp),verticalAlignment=Alignment.CenterVertically){
-                    Column(Modifier.weight(1f)){
-                        Heading(if(BuildConfig.ATLAS_PREVIEW)"知屿 · 图解体验" else "知屿 · 基金从业",20)
-                        Hint("Android 版 "+BuildConfig.VERSION_NAME,Modifier.padding(top=4.dp),Pine)
-                        Hint("75 幅图解 · 260 个考点 · "+AtlasLab.entries.size+" 组实验",Modifier.padding(top=10.dp))
-                        vm.subject?.let { Hint("本科 ${it.all.size} 道试题 · ${it.topics.size} 条讲义") }
-                    }
-                    Icon(StudyIcons.graduationCap,null,Modifier.size(41.dp),tint=Pine)
-                }
-            }
             if(!BuildConfig.ATLAS_PREVIEW)item{
-                Column{
-                    if(vm.installed)StudyLine("AI 答疑与带学",if(vm.api.hasKey)URI(vm.api.url).host else "配置服务地址、模型和令牌",
-                        StudyIcons.spark,Plum,lilac){vm.push(Screen.Api)}
-                    if(vm.installed)HorizontalDivider(color=Line)
-                    StudyLine("应用更新","检查新版本或验证本地安装包",StudyIcons.arrowUpRight){vm.push(Screen.Update)}
+                QuietRow("应用更新", symbol = StudyIcons.arrowUpRight) { vm.push(Screen.Update) }
+            }
+            item { QuietFold("显示与阅读", symbol = StudyIcons.book) { DisplayControls(vm) } }
+            if(vm.installed && !BuildConfig.ATLAS_PREVIEW)item {
+                QuietFold("高级设置", symbol = StudyIcons.ellipsis) {
+                    QuietRow("AI 答疑与带学", symbol = StudyIcons.spark) { vm.push(Screen.Api) }
+                    FontControls(vm)
+                }
+            } else item { QuietFold("学习字体") { FontControls(vm) } }
+            item {
+                QuietFold("记录与隐私", symbol = StudyIcons.bookmark) {
+                    QuietRow("图解记录备份", symbol = StudyIcons.files, onClick = exchange)
+                    QuietRow("数据与隐私", symbol = StudyIcons.fileText) { privacy = true }
                 }
             }
-            item{StudyLine("图解记录备份","导出或导入两科自评、收藏和笔记",StudyIcons.files,Good,RightBg){exchange()}}
-            item{WhiteCard{DisplayControls(vm)}}
-            item{FontControls(vm)}
-            item{
-                Column{
-                    StudyLine("数据与隐私",if(BuildConfig.ATLAS_PREVIEW)"本机记录与外部链接" else "学习记录、AI 发送范围与应用权限",StudyIcons.fileText,Ocean,Sky){privacy=true}
-                    HorizontalDivider(color=Line)
-                    StudyLine("使用的开源组件","AndroidX、Lucide、OpenMAIC 与字体许可",StudyIcons.libraryBig){legal=true}
+            item {
+                QuietFold("关于知屿", "Android 版 " + BuildConfig.VERSION_NAME) {
+                    if(BuildConfig.ATLAS_PREVIEW) Hint("独立体验版，不会替换正式版。")
+                    QuietRow("开源许可", symbol = StudyIcons.libraryBig) { legal = true }
                 }
             }
         }

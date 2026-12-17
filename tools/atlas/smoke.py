@@ -12,6 +12,56 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
+
+def press(page, action, value=None, parent=""):
+    selector = f'{parent} [data-a="{action}"]'
+    if value is not None:
+        selector += f'[data-v="{value}"]'
+    page.locator(selector).first.click()
+
+
+def count_marks(page, course=None):
+    return page.evaluate("""course => {
+      const saved = JSON.parse(localStorage.getItem("zhiyu-atlas/v1/2026") || "{}");
+      return Object.entries(saved.marks || {}).filter(([id, m]) =>
+        (course === null || id.startsWith(course + "/")) && m.lastDay >= 0).length;
+    }""", course)
+
+
+def open_first_cue(page):
+    fold = page.locator('[data-a=fold][data-v=recap]')
+    if fold.get_attribute('aria-expanded') != 'true':
+        fold.click()
+    page.locator(".cue-row").first.click()
+
+
+def initial_focus(page):
+    assert page.locator("h1").inner_text() == "学习"
+    assert page.locator(".start-card .primary").count() == 1
+    assert not page.locator("#visual").is_visible()
+    assert not page.locator("#mastery").is_visible()
+    press(page, "section", "1.1", ".start-card")
+    assert page.locator(".harbor").is_visible()
+    assert not page.locator(".thinking").is_visible()
+    assert not page.locator("#cue").is_visible()
+    assert not page.locator(".sources").is_visible()
+    assert page.locator('[data-a=fold][data-v=case]').get_attribute('aria-expanded') == "false"
+    press(page, "fold", "case")
+    assert page.locator(".thinking").is_visible()
+    press(page, "case", 1, "#visual")
+    assert "对了" in page.locator(".why").inner_text()
+    press(page, "fold", "case")
+    assert not page.locator(".thinking").is_visible()
+    press(page, "fold", "case")
+    assert "对了" in page.locator(".why").inner_text()
+    assert count_marks(page) == 0
+    press(page, "offset", 1)
+    section = page.locator("h1").inner_text()
+    page.reload()
+    assert page.locator(".start-card h2").inner_text() in section
+    press(page, "section", parent=".start-card")
+    assert page.locator("h1").inner_text() == section
+
 def verify_coverage(page, data):
     art = json.loads(page.locator("#art").text_content())
     # Use the same buttons and range events as a learner, including the last section and both subjects.
@@ -27,6 +77,8 @@ def verify_coverage(page, data):
             region = page.locator("#visual")
             key = f"{course['id']}/{scene['section']}"
             scenario = art["cases"][key]
+            assert not region.locator(".thinking").is_visible()
+            press(page, "fold", "case", "#visual")
             assert scenario["prompt"] in region.inner_text()
             choices = region.locator('[data-a="case"]')
             assert choices.count() == 2
@@ -68,19 +120,21 @@ def verify_coverage(page, data):
             assert region.locator("details").count() == len(section)
             assert all(c["answer"] in region.text_content() for c in section)
             page.locator('[data-a=reading][data-v="0"]').click()
+            press(page, "fold", "recap")
             assert page.locator(".cue-row").count() == len(section)
             for card in section:
                 page.locator(f'.cue-row[data-v="{card["code"]}"]').click()
                 assert page.locator("#cue .ask").inner_text() == card["question"]
                 page.locator("#cue [data-a=reveal]").click()
                 assert page.locator("#cue .answer p").inner_text() == card["answer"]
-            assert page.locator("#mastery .track").get_attribute("aria-valuenow") == "0"
+            assert count_marks(page) == 0
         assert page.locator('[data-a=offset][data-v="1"]').is_disabled()
         page.locator('#menu [data-a=mode][data-v=labs]').click()
         labs = [lab for lab in data["experiments"] if any(
             c["id"] in lab["cards"] for c in course["cards"])]
-        assert page.locator(".lab-link").count() == len(labs)
         for lab in labs:
+            press(page, "fold", "labs")
+            assert page.locator(".lab-link").count() == len(labs)
             page.locator(f'.lab-link[data-v="{lab["id"]}"]').click()
             assert page.locator("h1").inner_text() == lab["title"]
             for i, preset in enumerate(lab["presets"]):
@@ -95,6 +149,9 @@ def verify_coverage(page, data):
                 page.locator('[data-a="point"]').last.click()
                 assert int(slider.input_value()) == lab["controls"][index]["max"]
                 assert page.locator(".plot details").get_attribute("open") is not None
+            press(page, "fold", "reason")
+            assert page.locator("#lab-explain").inner_text()
+            press(page, "fold", "reason")
             for i, control in enumerate(lab["controls"]):
                 slider = page.locator("#knob" + str(i))
                 for key, bound in (("Home", "min"), ("End", "max")):
@@ -103,7 +160,7 @@ def verify_coverage(page, data):
                     assert slider.get_attribute("aria-valuetext")
                     result = page.locator("#lab-report").inner_text()
                     assert not any(s in result for s in ("undefined", "NaN", "Infinity"))
-            assert page.locator("#mastery .track").get_attribute("aria-valuenow") == "0"
+            assert count_marks(page) == 0
         print(course["label"], len(course["diagrams"]), "diagrams,", len(course["cards"]), "cues,", len(labs), "labs")
 
 
@@ -118,6 +175,7 @@ def offline_review(page, folder):
         page.locator(selector).first.click()
 
     note = '先看分母 🧭\n</textarea><b>这是纯文字</b>'
+    open_first_cue(page)
     click("note")
     page.locator("#my-note").fill(note)
     click("save")
@@ -128,15 +186,16 @@ def offline_review(page, folder):
     click("vote", 0)
     assert "待回忆" in page.locator("#cue").inner_text()
     page.reload()
-    click("search", parent="#menu")
+    assert page.locator(".start-card h2").inner_text() == "金融市场"
+    click("search", parent="#top")
     page.locator("#find").fill("金融市场 分母")
     assert page.locator(".result-card").count() == 1
     click("filter", "已收藏")
     assert page.locator(".result-card").count() == 1
     click("course", 3, "#menu")
-    assert page.locator("#mastery .track").get_attribute("aria-valuenow") == "0"
+    assert count_marks(page, 3) == 0
     click("course", 1, "#menu")
-    click("begin", parent="#top")
+    click("begin", parent="#content")
     for i in range(5):
         click("reveal", parent="#round")
         click("vote", 0 if i == 0 else 1, "#round")
@@ -145,8 +204,9 @@ def offline_review(page, folder):
     click("reveal", parent="#round")
     click("vote", 1, "#round")
     click("close", parent="#round")
-    assert page.locator("#mastery .track").get_attribute("aria-valuenow") == "5"
-    click("backup")
+    assert count_marks(page, 1) == 5
+    click("settings", parent="#top")
+    click("backup", parent="#settings")
     with page.expect_download() as export:
         click("export")
     dest = folder / "test.json"
@@ -154,7 +214,8 @@ def offline_review(page, folder):
     records = json.loads(dest.read_text(encoding="utf-8"))["records"]
     assert len(records) == 5 and records[0]["note"] == note
     click("cancelBackup")
-    click("backup")
+    click("settings", parent="#top")
+    click("backup", parent="#settings")
     with page.expect_file_chooser() as opened:
         click("import")
     opened.value.set_files(dest)
@@ -162,31 +223,38 @@ def offline_review(page, folder):
     click("cancelBackup")
     page.evaluate("localStorage.clear()")  # isolated test context, not a live profile
     page.reload()
-    click("backup")
+    click("settings", parent="#top")
+    click("backup", parent="#settings")
     page.locator("#backup-file").set_input_files(dest)
     page.locator("#exchange h2", has_text="确认导入").wait_for()
-    assert page.locator("#mastery .track").get_attribute("aria-valuenow") == "0"
+    assert count_marks(page) == 0
     click("confirmBackup")
     page.reload()
-    assert page.locator("#mastery .track").get_attribute("aria-valuenow") == "5"
+    assert count_marks(page, 1) == 5
+    click("section", parent=".start-card")
+    open_first_cue(page)
     click("reveal")
     assert page.locator("#cue .note").inner_text() == note
-    click("backup")
+    click("settings", parent="#top")
+    click("backup", parent="#settings")
     wrong = {"name": "unrelated.json", "mimeType": "application/json", "buffer": b'{"records":[]}'}
     page.locator("#backup-file").set_input_files(wrong)
     page.locator("#transfer-status", has_text="无法读取").wait_for()
     click("cancelBackup")
-    assert page.locator("#mastery .track").get_attribute("aria-valuenow") == "5"
+    assert count_marks(page, 1) == 5
 
 
 def small_screen(page):
     page.set_viewport_size({"width": 320, "height": 640})
     page.locator('#top [data-a=menu]').click()
     page.locator('#menu [data-a=course][data-v="3"]').click()
-    page.locator('#top [data-a=tone]').click()
+    press(page, "settings", parent="#top")
+    press(page, "tone", parent="#settings")
+    press(page, "closeSettings", parent="#settings")
     assert page.locator("html").get_attribute("data-tone") == "dark"
     page.locator('#top [data-a=menu]').click()
     page.locator('#menu [data-a=mode][data-v=labs]').click()
+    press(page, "fold", "labs")
     page.locator('.lab-link[data-v=Timing]').click()
     assert page.locator(".lab-result").inner_text() == "10%"
     page.locator('.preset [data-v="1"]').click()
@@ -222,12 +290,15 @@ def main():
         page.on("request", lambda r: requests.append(r.url) if r.url.startswith(("http:", "https:")) else None)
         try:
             page.goto(url)
+            initial_focus(page)
             verify_coverage(page, data)
             offline_review(page, Path(tmp))
             small_screen(page)
             page.add_init_script("Object.defineProperty(window, 'localStorage', {get(){throw Error()}})")
             page.reload()
             assert "不允许保存" in page.locator("#status").inner_text()
+            press(page, "section", parent=".start-card")
+            open_first_cue(page)
             page.locator("#cue [data-a=reveal]").click()
             assert page.locator("#cue .answer").is_visible()
         finally:

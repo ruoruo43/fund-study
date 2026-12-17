@@ -481,3 +481,81 @@ body:has(dialog[open]){overflow:hidden}
   .chart-svg{width:calc(100% + 12px);margin-inline:-6px}
   .plot .between{flex-wrap:wrap;gap:4px}
 }
+/* Focus layout: one reading column; the disclosure rows do not compete with the diagram. */
+:root{--paper:#f6f8f6;--shadow:none;--rail:240px;--radius:15px}
+:root[data-tone="dark"]{--paper:#0d1d22;--shadow:none}
+#menu{padding:18px 13px 13px}
+#logo{margin:0 5px 17px}
+#logo .mark{width:34px}
+#nav{gap:2px;margin:0 0 14px}
+#nav button{min-height:40px;padding-block:7px}
+.menu-switch{margin-bottom:8px}
+.chapter{padding:7px 10px;gap:8px;min-height:40px}
+.chapter b{flex:1}
+.chapter .num{min-width:12px}
+#top{min-height:62px;border-bottom:1px solid var(--edge);margin-bottom:22px}
+#top .icon-only{border:0;background:transparent;color:var(--muted)}
+#top .icon-only .icon{width:19px;height:19px}
+#top .top-home{font-weight:530;color:var(--muted);margin-left:8px}
+.focus-page{width:min(780px,100%);margin:0 auto;min-width:0}
+.focus-title{margin-bottom:17px}
+.focus-title p{color:var(--muted);margin-top:3px}
+.start-card{background:var(--soft);padding:clamp(15px,3vw,26px);border-radius:var(--radius);display:grid;gap:13px}
+.start-card .art{width:clamp(48px,9vw,84px);margin-inline:5px}
+.start-card small,.start-card h2{color:var(--ink)}
+.start-card h2{font-size:clamp(25px,3vw,36px);margin:2px 0 1px}
+.start-card p{color:var(--muted)}
+.start-card .primary{justify-self:start;min-width:138px}
+.plain-list{margin-top:12px}
+.quiet-line,.fold-head{width:100%;display:flex;justify-content:start;align-items:center;padding:9px 3px;min-height:45px;font-size:15px;gap:10px;text-align:left}
+.quiet-line span,.fold-head span{flex:1;min-width:0}
+.quiet-line .icon,.fold-head .icon{width:16px;height:16px;color:var(--muted)}
+.quiet-line .icon:first-child{width:18px;height:18px;color:var(--brand)}
+.quiet-line small,.fold-head small{display:block;color:var(--muted)}
+.quiet-line.active{color:var(--brand)}
+.quiet-line b{font-weight:625}
+.quiet-line+.quiet-line{border-top:1px solid var(--edge);border-radius:0}
+.plainfold{padding:1px 0;border-bottom:1px solid var(--edge)}
+.plainfold [hidden]{display:none!important}
+.fold-head[aria-expanded=true]>.icon{transform:rotate(90deg)}
+.plainfold [id^=fold-]{padding:0 3px 9px}
+#mastery{margin:6px 0 0;padding:8px 0 0}
+#mastery .track{max-width:320px}
+.lesson .headline{gap:8px}
+.lesson .headline .textbtn{flex:none;color:var(--muted);padding-inline:8px}
+.lesson .headline h1{font-size:clamp(22px,3vw,31px)}
+.diagram .intro{padding:15px 22px 7px}
+#visual{padding:0 22px 9px}
+#visual>.plainfold:last-child{border-bottom:0}
+#visual .thinking{padding:7px 0 10px;border-top:0;gap:8px}
+#visual .thinking p{font-size:16px}
+.diagram .harbor{max-height:none}
+.next-links{margin:3px 0}
+.recap-body{gap:9px;max-width:650px}
+.recap-body>.secondary{justify-self:start}
+.recap-body .cue-list{padding:0;border-radius:0}
+.recap-body .cue-row{min-height:43px;border-radius:8px}
+#cue{margin-top:6px;scroll-margin-top:12px}
+.source-line{font-size:14px;padding:8px 0}
+.focus-page>.pad{margin-top:9px}
+.focus-page .preset{margin:0}
+.focus-page .lab-head{padding:8px 12px;min-height:auto;justify-content:start}
+.focus-page .lab-head .lab-result{line-height:1.12}
+#lab-explain{display:grid;gap:6px;padding-bottom:9px}
+#lab-explain .calc{padding:0}
+.lab-list .lab-link{padding:8px 4px}
+@media(max-width:630px){
+  #top{margin-bottom:15px;min-height:56px}
+  #top .row{gap:3px}
+  #top .top-home{margin-left:3px;font-size:13px}
+  .start-card .primary{width:100%;min-height:46px}
+  .diagram .intro{padding:12px 13px 6px}
+  #visual{padding:0 13px 6px}
+  .lesson .headline .textbtn{font-size:13px;padding-inline:0}
+  .focus-page>.pad{padding:14px}
+  #nav button,.chapter,.section{min-height:44px}
+}
+
+.lesson{width:min(725px,100%)}
+.lab-list .quiet-line b{flex:1}
+.lab-list .quiet-line{padding-inline:8px}

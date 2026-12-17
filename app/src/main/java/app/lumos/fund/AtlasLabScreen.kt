@@ -38,35 +38,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable internal fun ExperimentList(desk: AtlasDesk, book: AtlasBook, back: () -> Unit) {
-    Top("图解实验", back, "${Course.label(book.course)} · ${book.labCards.size} 组")
-    LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        item {
-            Column {
-                Heading("先猜一次，再动手算", 22)
-                Hint("滑动参数或切换情境，比较哪些量会变、哪些保持不变。所有数值为教学假设。", Modifier.padding(top = 6.dp))
-            }
-        }
+    Top("图解实验", back, Course.label(book.course))
+    LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         items(book.labCards, key = { it.code }) { card ->
             val lab = requireNotNull(card.lab)
-            Group {
-                Column(Modifier.fillMaxWidth().clickable { desk.go(AtlasPage.Experiment(lab)) }.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Illustration(lab.pictureName, Modifier.size(44.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text(lab.title, Modifier.weight(1f), fontSize = 18.sp, lineHeight = 26.sp,
-                            color = Ink, fontWeight = FontWeight.SemiBold)
-                        Icon(StudyIcons.arrowUpRight, null, Modifier.padding(start = 7.dp).size(20.dp), tint = Pine)
-                    }
-                    Hint(lab.prompt, Modifier.padding(top = 5.dp))
-                    val preview = remember(lab) { lab.evaluate(lab.experiment().start) }
-                    Spacer(Modifier.height(14.dp))
-                    Chart(preview.plot, miniature = true)
-                    Spacer(Modifier.height(11.dp))
-                    Hint("${card.code} · ${card.goal.label}", color = Pine)
-                }
-            }
+            QuietRow(lab.title, lab.prompt) { desk.go(AtlasPage.Experiment(lab)) }
         }
-        item { Hint("另一科目的实验可在学习首页切换科目后查看。") }
+        item { QuietFold("实验说明") { Hint("图中的数值用于教学。可拖动参数或切换情境比较结果。") } }
     }
 }
 
@@ -101,23 +79,22 @@ import kotlin.math.roundToInt
             }
         }
         item {
-            Column(Modifier.fillMaxWidth().background(RightBg, controlShape).padding(15.dp)) {
-                Text("怎么理解", color = Good, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 25.sp)
+            QuietFold("原理与计算", symbol = StudyIcons.lightbulb) {
                 SelectionContainer {
-                    Text(result.meaning, Modifier.padding(top = 5.dp), color = Ink, fontSize = vm.readingSize.sp,
+                    Text(result.meaning, color = Ink, fontSize = vm.readingSize.sp,
                         lineHeight = (vm.readingSize + 10).sp)
                 }
-            }
-        }
-        item {
-            Column {
-                Subhead("计算前提")
+                SelectionContainer { Text(result.formula, color = Pine, fontWeight = FontWeight.Medium, fontSize = 15.sp) }
                 Hint(spec.assumption + " 图中按原值计算，显示保留至多两位小数。")
                 SourceLink("核对参考资料", lab.url)
             }
         }
-        item { Subhead("对应考点") }
-        items(related, key = { it.code }) { CueRow(vm.atlas, it) }
+        item {
+            QuietFold("对应考点") {
+                related.forEach { card -> QuietRow(card.goal.label, card.code) { vm.atlas.go(AtlasPage.Cue(card.code)) } }
+            }
+        }
+
     }
 }
 
@@ -179,12 +156,7 @@ private val AtlasLab.pictureName get() = when (this) {
                 Spacer(Modifier.height(12.dp))
             }
             Chart(result.plot, onPoint = onPoint)
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Line)
-            Spacer(Modifier.height(9.dp))
-            SelectionContainer {
-                Text(result.formula, color = Ink, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
-            }
+
         }
     }
 }

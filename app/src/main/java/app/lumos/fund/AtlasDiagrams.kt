@@ -33,13 +33,13 @@ import androidx.compose.ui.unit.*
 /** All interactions in this file are ephemeral. Only explicit recall buttons write AtlasMark. */
 @Composable internal fun SceneDiagram(scene: AtlasScene, size: Int) {
     var selected by rememberSaveable(scene.uid) { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+    var choice by rememberSaveable(scene.uid) { mutableIntStateOf(-1) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         when {
             scene.uid == "1/1.1" -> TradeHarbor()
             scene.uid == "3/1.1" -> EquityLens(scene, selected) { selected = it }
             scene.kind == Diagram.Compare -> Comparison(scene)
             scene.kind == Diagram.Check -> {
-                MiniChallenge(scene)
                 Checkpoints(scene)
             }
             else -> {
@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.*
                 }
             }
         }
-        if (scene.kind != Diagram.Check) MiniChallenge(scene)
+        QuietFold("情境练习", symbol = StudyIcons.lightbulb) { MiniChallenge(scene, choice) { choice = it } }
     }
 }
 
@@ -312,18 +312,11 @@ private val sunny = Color(0xffffc769)
     }
 }
 
-@Composable private fun MiniChallenge(scene: AtlasScene) {
+@Composable private fun MiniChallenge(scene: AtlasScene, pick: Int, choose: (Int) -> Unit) {
     val task = scene.case
-    var pick by rememberSaveable(scene.uid) { mutableIntStateOf(-1) }
     val correct = pick == task.answer
-    Column(Modifier.fillMaxWidth().clip(cardShape).background(SurfaceBase).border(1.dp, Line, cardShape)
-        .padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Illustration(if (scene.kind == Diagram.Check) task.images.first() else "compass", Modifier.size(34.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("想一想", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Pine)
-            Hint("不计入做题次数")
-        }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(task.prompt, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = 26.sp)
         @Composable fun choice(index: Int, scope: Modifier) {
             val chosen = pick == index
@@ -331,7 +324,7 @@ private val sunny = Color(0xffffc769)
             val tint = when { positive -> Good; chosen -> Coral; else -> Ink }
             val fill = when { positive -> RightBg; chosen -> Peach; else -> Wash }
             Row(scope.clip(controlShape).background(fill)
-                .selectable(chosen, role = Role.RadioButton) { pick = index }.heightIn(min = 49.dp).padding(10.dp),
+                .selectable(chosen, role = Role.RadioButton) { choose(index) }.heightIn(min = 49.dp).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(when { positive -> "✓"; chosen -> "×"; else -> if (index == 0) "A" else "B" },
                     color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -349,6 +342,7 @@ private val sunny = Color(0xffffc769)
                 task.choices.indices.forEach { choice(it, Modifier.weight(1f).fillMaxHeight()) }
             }
         }
+        Hint("不计入做题次数")
         if (pick >= 0) {
             Text((if (correct) "对了。" else "再想一步：") + task.why,
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },

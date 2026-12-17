@@ -36,51 +36,23 @@ import androidx.compose.ui.semantics.traversalIndex
     val chapter = book.chapters[number - 1]
     val scenes = book.scenesByChapter.getValue(number)
     val cards = book.byChapter.getValue(number)
-    Top("第 $number 章", back, "${Course.label(book.course)} · ${scenes.size} 幅图") {
-        Tool(StudyIcons.search, "搜索全部考点") { desk.go(AtlasPage.Browse(AtlasFilter.All)) }
-    }
-    LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(13.dp)) {
+    Top("第 $number 章", back, Course.label(book.course))
+    LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         item {
             Column {
                 Heading(chapter.label, 24)
-                Hint(chapter.question, Modifier.padding(top = 6.dp))
-                Spacer(Modifier.height(14.dp))
-                RecallGroup(desk, cards, "本章")
+                Hint(chapter.question, Modifier.padding(top = 5.dp, bottom = 7.dp))
             }
         }
         items(scenes, key = { it.code }) { scene ->
-            val local = book.byScene.getValue(scene.code)
-            Group {
-                Column(Modifier.fillMaxWidth().clickable { desk.go(AtlasPage.Section(scene.code)) }.padding(16.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Illustration(scene.case.images.first(), Modifier.size(40.dp))
-                        Spacer(Modifier.width(11.dp))
-                        Text("${scene.code}  ${scene.title}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp, lineHeight = 26.sp, color = Ink)
-                        DiagramBadge(scene.kind)
-                        Icon(StudyIcons.chevronRight, null, Modifier.padding(start = 5.dp).size(17.dp), tint = Muted)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(scene.focus, color = Muted, fontSize = 15.sp, lineHeight = 23.sp)
-                    Spacer(Modifier.height(12.dp))
-                    val seen = local.count { desk.mark(it).rated }
-                    val due = local.count { desk.mark(it).due(desk.day) }
-                    val lab = local.any { it.lab != null }
-                    Hint("已自评 $seen / ${local.size}" + (if (due > 0) "  ·  待回忆 $due" else "") +
-                        (if (lab) "  ·  有图解实验" else ""), color = if (due > 0) Amber else Muted)
-                }
+            QuietRow("${scene.code}  ${scene.title}", scene.focus) { desk.go(AtlasPage.Section(scene.code)) }
+        }
+        item {
+            QuietFold("本章回顾", "${cards.size} 个考点") {
+                RecallGroup(desk, cards, "本章")
+                QuietRow("搜索全部考点", symbol = StudyIcons.search) { desk.go(AtlasPage.Browse(AtlasFilter.All)) }
             }
         }
-    }
-}
-
-@Composable private fun DiagramBadge(kind: Diagram) {
-    when (kind) {
-        Diagram.Flow -> SmallFlag(kind.label)
-        Diagram.Roles -> SmallFlag(kind.label, Ocean, Sky)
-        Diagram.Time -> SmallFlag(kind.label, Plum, lilac)
-        Diagram.Check -> SmallFlag(kind.label, Good, RightBg)
-        Diagram.Compare -> SmallFlag(kind.label, Amber, cream)
     }
 }
 
@@ -98,60 +70,52 @@ import androidx.compose.ui.semantics.traversalIndex
     val cards = book.byScene.getValue(scene.code)
     val related = book.sceneIndex.getValue(scene.related)
     val labs = cards.mapNotNull { it.lab }.distinct()
-    Top("${scene.code}  ${scene.title}", back, "${Course.label(book.course)} · ${scene.kind.label}") {
-        TextButton(onClick = desk::toggleReading) { Text(if (desk.reading) "返回图解" else "顺序阅读", fontSize = 14.sp) }
-        Tool(StudyIcons.layoutGrid, "回到学习地图") { desk.go(AtlasPage.Home) }
+    LaunchedEffect(scene.code) {
+        if (!desk.withinRound && desk.resume(book)?.scene?.code != scene.code) desk.visit(cards.first())
     }
-    LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(13.dp)) {
+    Top("${scene.code}  ${scene.title}", back) {
+        TextButton(onClick = desk::toggleReading, contentPadding = PaddingValues(horizontal = 5.dp)) {
+            Text(if (desk.reading) "返回图解" else "顺序阅读", fontSize = 14.sp)
+        }
+    }
+    LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Heading(scene.focus, 22) }
         item {
             if (desk.reading) ReadingDiagram(scene, vm.readingSize)
             else SceneDiagram(scene, vm.readingSize)
         }
-        items(labs, key = { "lab-" + it.name }) { lab ->
-            Group {
-                EntryRow(lab.title, lab.prompt, { BadgeIcon(StudyIcons.graph, Sky, Ocean) }, "实验") {
-                    desk.go(AtlasPage.Experiment(lab))
-                }
-            }
-        }
-        item { RecallGroup(desk, cards, "本节") }
-        item { Subhead("本节考点", "${cards.size} 项") }
-        items(cards, key = { it.code }) { card ->
-            if (desk.reading) SequentialCard(vm, card) else CueRow(desk, card)
-        }
+        if (desk.reading) items(cards, key = { it.code }) { card -> SequentialCard(vm, card) }
         item {
-            HorizontalDivider(color = Line)
-            Spacer(Modifier.height(12.dp))
-            Subhead("串起来学")
-            Group {
-                EntryRow("${related.code}  ${related.title}", related.focus,
-                    { BadgeIcon(StudyIcons.cards, Mist, Pine) }) { desk.go(AtlasPage.Section(related.code)) }
-                DividerLine()
-                EntryRow("第 ${scene.chapter} 章 · ${book.chapters[scene.chapter - 1].label}") {
-                    desk.go(AtlasPage.Chapter(scene.chapter))
+            QuietFold("本节回顾", if (desk.reading) "" else "${cards.size} 个考点", StudyIcons.cards) {
+                RecallGroup(desk, cards, "本节")
+                if (!desk.reading) cards.forEach { card ->
+                    QuietRow(card.goal.label, "${card.code} · ${card.goal.ability}") { desk.go(AtlasPage.Cue(card.code)) }
                 }
             }
         }
         item {
             val at = book.scenes.indexOf(scene)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                listOf(-1, 1).forEach { direction ->
-                    val next = book.scenes.getOrNull(at + direction)
-                    if (next != null) {
-                        OutlinedButton(onClick = { desk.go(AtlasPage.Section(next.code)) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = controlShape,
-                            contentPadding = PaddingValues(8.dp)) {
-                            Text((if (direction == 1) "下一节" else "上一节") + "  " + next.code,
-                                color = Pine, fontSize = 15.sp, lineHeight = 22.sp)
-                        }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf(-1 to "上一节", 1 to "下一节").forEach { (delta, name) ->
+                    val next = book.scenes.getOrNull(at + delta)
+                    TextButton(onClick = { next?.let { desk.go(AtlasPage.Section(it.code)) } }, enabled = next != null) {
+                        Text(name)
                     }
                 }
             }
         }
+        item {
+            QuietFold("相关内容") {
+                labs.forEach { lab ->
+                    QuietRow(lab.title, "图解实验", StudyIcons.graph) { desk.go(AtlasPage.Experiment(lab)) }
+                }
+                QuietRow("${related.code}  ${related.title}", "关联图解") { desk.go(AtlasPage.Section(related.code)) }
+                QuietRow("回到本章") { desk.go(AtlasPage.Chapter(scene.chapter)) }
+                QuietRow("学习首页") { desk.go(AtlasPage.Home) }
+            }
+        }
     }
 }
-
 @Composable internal fun ReadingDiagram(scene: AtlasScene, size: Int) {
     val paragraph = scene.stops.mapIndexed { index, stop -> "${index + 1}. ${stop.label}：${stop.text}。" }
     SelectionContainer {

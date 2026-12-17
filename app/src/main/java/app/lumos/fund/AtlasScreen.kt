@@ -117,211 +117,70 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 @Composable private fun AtlasHome(vm: StudyModel, book: AtlasBook, standalone: Boolean) {
     val desk = vm.atlas
-    val marks = desk.marks(book.course)
     val plan = atlasRoute(desk, book)
     val resume = desk.resume(book)
+    val chapterTarget = resume ?: plan.batch.firstOrNull() ?: book.cards.first()
     val pending = vm.subject?.let { data ->
         val records = vm.records
         remember(data, book, records) { pendingSections(data, book, records) }
     }.orEmpty()
     val search = { desk.go(AtlasPage.Browse(AtlasFilter.All)) }
-    val small = compactStudyWidth()
     if (standalone) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(start = 19.dp, end = 6.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 19.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             BrandMark()
             Spacer(Modifier.width(9.dp))
-            Heading("知屿", 22)
-            Spacer(Modifier.width(11.dp))
-            Hint("学习地图", Modifier.weight(1f))
+            Box(Modifier.weight(1f)) { Heading("知屿", 22) }
             Tool(StudyIcons.search, "搜索考点和笔记", click = search)
             Tool(StudyIcons.settings, "设置") { vm.push(Screen.Settings) }
         }
-    } else Top("学习地图", vm::back, "$ATLAS_EDITION 年 · ${Course.label(book.course)}") {
+    } else Top("章节图解", vm::back, Course.label(book.course)) {
         Tool(StudyIcons.search, "搜索考点和笔记", click = search)
     }
-    LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(9.dp)) {
         if (!vm.installed) item {
-            AtlasPicker(
-                if (small) listOf("科目一", "科目三") else listOf("科目一 · 基金法规", "科目三 · 股权投资"),
-                if (book.course == 1) 0 else 1
-            ) { desk.choose(if (it == 0) 1 else 3) }
+            AtlasPicker(listOf("科目一", "科目三"), if (book.course == 1) 0 else 1) { desk.choose(if (it == 0) 1 else 3) }
         }
         if (desk.readOnly) item {
-            Column(Modifier.fillMaxWidth().background(cream, controlShape).padding(14.dp)) {
-                Hint("本机学习记录暂时无法打开。仍可看图，收藏、笔记和自评暂不可保存。", color = Amber)
+            Column(Modifier.fillMaxWidth().background(cream, controlShape).padding(12.dp)) {
+                Hint("图解可以继续看。收藏、笔记和自评暂时无法保存。", color = Amber)
                 TextButton(onClick = desk::reload) { Text("重试加载") }
             }
         }
-        item { DayRoute(desk, book, plan) }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Shortcut("图解实验", "chart") { desk.go(AtlasPage.Labs) }
-                Shortcut("我的收藏", "folder") {
-                    desk.go(AtlasPage.Browse(AtlasFilter.Pinned))
-                }
-                Shortcut("我的笔记", "ledger") {
-                    desk.go(AtlasPage.Browse(AtlasFilter.Notes))
-                }
-            }
-        }
-        if (pending.isNotEmpty()) item { PendingDiagrams(desk, pending) }
-        if (resume != null) item {
-            Row(Modifier.fillMaxWidth().clip(controlShape).clickable { desk.go(AtlasPage.Cue(resume.code)) }
-                .heightIn(min = 48.dp).padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(StudyIcons.clock, null, Modifier.size(18.dp), tint = Muted)
-                Hint("继续看", Modifier.padding(horizontal = 8.dp))
-                Text(resume.goal.label, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 23.sp, color = Ink,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(StudyIcons.chevronRight, null, Modifier.size(17.dp), tint = Muted)
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                    Subhead("章节路径", "全部考点", search)
-                    Hint("$ATLAS_EDITION 年考纲  ·  ${book.chapters.size} 章  ·  ${book.scenes.size} 幅图  ·  ${book.cards.size} 个考点")
-                }
-                if (!small) ChapterRing(desk, book, plan.reviewed)
-            }
-        }
-        items(book.chapters, key = { it.number }) { chapter ->
-            val cards = book.byChapter.getValue(chapter.number)
-            val sections = book.scenesByChapter.getValue(chapter.number)
-            val seen = cards.count { marks[it.code]?.rated == true }
-            val due = cards.count { marks[it.code]?.due(desk.day) == true }
-            val tint = if (due > 0) Amber else if (seen > 0) Good else Pine
-            Row(Modifier.fillMaxWidth().clip(controlShape).clickable { desk.go(AtlasPage.Chapter(chapter.number)) }
-                .padding(vertical = 7.dp), verticalAlignment = Alignment.Top) {
-                Illustration(IslandStories.chapter(book.course, chapter.number), Modifier.size(49.dp))
-                Spacer(Modifier.width(13.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("${chapter.number}.  ${chapter.label}", fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                    Hint(chapter.question, Modifier.padding(top = 3.dp))
-                    Spacer(Modifier.height(10.dp))
-                    Track(seen.toFloat() / cards.size, tint = tint, height = 4)
-                    Hint("${sections.size} 幅图  ·  已自评 $seen / ${cards.size}" + if (due > 0) "  ·  待回忆 $due" else "",
-                        Modifier.padding(top = 5.dp), if (due > 0) Amber else Muted)
-                }
-                Icon(StudyIcons.chevronRight, null, Modifier.padding(start = 8.dp, top = 5.dp).size(18.dp), tint = Muted)
+        if (standalone) item {
+            StudyStartCard(if (resume != null) "上次学到" else "从这里开始", chapterTarget.scene.title,
+                "第 ${chapterTarget.scene.chapter} 章 · ${chapterTarget.scene.code}") {
+                desk.go(AtlasPage.Section(chapterTarget.scene.code))
             }
         }
         item {
             Column {
-                HorizontalDivider(color = Line)
-                val source = outlineSource(book.course)
-                SourceLink(source.title, source.url)
-                Hint("图解与自评是复习辅助，不是协会原题或投资建议。自评和笔记单独保存在本机，不计入做题次数。")
-                if (!vm.installed) Hint("当前为离线图解模式，没有个人题库和讲义。", Modifier.padding(top = 8.dp))
-            }
-        }
-    }
-}
-
-@Composable private fun RowScope.Shortcut(label: String, image: String, click: () -> Unit) {
-    Column(Modifier.weight(1f).clip(controlShape).clickable(onClick = click)
-        .padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Illustration(image, Modifier.size(47.dp))
-        Spacer(Modifier.height(5.dp))
-        Text(label, color = Ink, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center,
-            fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable internal fun BeaconHeader(
-    caption: String, title: String, progress: String, onProgress: (() -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit
-) {
-    val night = isNight
-    val dark = Color(0xff07454a)
-    val shades = if (night) listOf(Color(0xff203e49), Color(0xff37646a))
-        else listOf(Color(0xffe0f5e8), Color(0xff93d9d9))
-    val titleInk = if (night) Color.White else dark
-    val art = picture("beacon")
-    val small = compactStudyWidth()
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Brush.linearGradient(shades))) {
-        Canvas(Modifier.matchParentSize()) {
-            val factor = maxOf(size.width / 360, size.height / 222)
-            val w = factor * 360
-            val h = factor * 222
-            art.drawOn(this, (size.width - w) * .46f, (size.height - h) * .2f, w, h)
-            if (night) drawRect(Color(0xff143948).copy(.38f))
-            drawRect(Brush.horizontalGradient(listOf(shades.first(), shades.first().copy(.94f), Color.Transparent),
-                startX = 0f, endX = size.width * .72f))
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xff004955).copy(.42f)),
-                startY = size.height * .56f))
-        }
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Column(Modifier.fillMaxWidth(if (small) .62f else .61f).heightIn(min = 99.dp)) {
-                Text(caption, fontSize = 13.sp, lineHeight = 19.sp, color = titleInk.copy(.88f), fontWeight = FontWeight.Medium)
-                Text(title, Modifier.padding(top = 5.dp), fontSize = if (small) 21.sp else 24.sp, lineHeight = 31.sp,
-                    fontWeight = FontWeight.Bold, color = titleInk)
-                Row(Modifier.heightIn(min = 38.dp).then(if (onProgress != null)
-                    Modifier.clip(CircleShape).clickable(onClick = onProgress) else Modifier),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(progress, Modifier.weight(1f, fill = false), fontSize = 13.sp,
-                        lineHeight = 19.sp, color = titleInk)
-                    if (onProgress != null) Icon(StudyIcons.chevronRight, null, Modifier.size(15.dp), tint = titleInk)
+                if (plan.batch.isNotEmpty() && !desk.readOnly) QuietRow("回忆 ${plan.batch.size} 张",
+                    if (plan.due.isNotEmpty()) "${plan.due.size} 张已到期" else "", StudyIcons.review) { desk.begin(plan.batch) }
+                QuietRow("图解实验", symbol = StudyIcons.graph) { desk.go(AtlasPage.Labs) }
+                QuietFold("我的记录", symbol = StudyIcons.bookmark) {
+                    QuietRow("我的收藏") { desk.go(AtlasPage.Browse(AtlasFilter.Pinned)) }
+                    QuietRow("我的笔记") { desk.go(AtlasPage.Browse(AtlasFilter.Notes)) }
+                    QuietRow("待回忆", "${plan.due.size} 张") { desk.go(AtlasPage.Browse(AtlasFilter.Due)) }
+                    if (resume != null) QuietRow("上次打开的考点卡", resume.goal.label) { desk.go(AtlasPage.Cue(resume.code)) }
+                    Hint("已自评 ${plan.reviewed} / ${book.cards.size}")
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp), content = actions)
         }
-    }
-}
-
-@Composable internal fun RowScope.BeaconButton(label: String, main: Boolean, enabled: Boolean = true, click: () -> Unit) {
-    Button(onClick = click, enabled = enabled, shape = controlShape, contentPadding = PaddingValues(5.dp, 9.dp),
-        modifier = Modifier.weight(1f).heightIn(min = 49.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = if (main) Color(0xff084d52) else Color(0xfff7fffc),
-            contentColor = if (main) Color.White else Color(0xff084d52))) {
-        Text(label, fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        if (main && !compactStudyWidth()) Icon(StudyIcons.arrowRight, null, Modifier.padding(start = 5.dp).size(17.dp))
-    }
-}
-
-@Composable private fun DayRoute(desk: AtlasDesk, book: AtlasBook, plan: AtlasRoute) {
-    val target = plan.batch.firstOrNull()
-    val pending = plan.due.size
-    BeaconHeader(
-        when {
-            target == null -> "今天已复习完"
-            pending > 0 -> "今日回忆  /  先复习"
-            else -> "今日学习  /  ${target.scene.code}"
-        },
-        target?.scene?.title ?: "全部考点已走过",
-        "今日已评 ${plan.today}  ·  待回忆 $pending",
-        if (pending > 0) { { desk.go(AtlasPage.Browse(AtlasFilter.Due)) } } else null
-    ) {
-        if (target != null) {
-            BeaconButton("先看图解", main = pending == 0) { desk.go(AtlasPage.Section(target.scene.code)) }
-            BeaconButton("回忆 ${plan.batch.size} 张", main = pending > 0, enabled = !desk.readOnly) { desk.begin(plan.batch) }
-        } else BeaconButton("自由回看", true) { desk.go(AtlasPage.Browse(AtlasFilter.All)) }
-    }
-}
-
-@Composable internal fun ChapterRing(desk: AtlasDesk, book: AtlasBook, count: Int) {
-    val records = desk.marks(book.course)
-    val base = Pine.copy(alpha = .15f)
-    val tint = Pine
-    val pending = Amber
-    Box(Modifier.size(86.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().padding(5.dp)) {
-            val stroke = Stroke(6.dp.toPx(), cap = StrokeCap.Round)
-            val gap = 14f
-            val step = 360f / book.chapters.size
-            book.chapters.forEachIndexed { index, chapter ->
-                val cards = book.byChapter.getValue(chapter.number)
-                val progress = cards.count { records[it.code]?.rated == true }.toFloat() / cards.size
-                val due = cards.any { records[it.code]?.due(desk.day) == true }
-                val angle = -90f + index * step + gap / 2
-                drawArc(base, angle, step - gap, false, style = stroke)
-                if (progress > 0f) drawArc(if (due) pending else tint, angle, (step - gap) * progress, false, style = stroke)
+        if (pending.isNotEmpty()) item {
+            QuietFold("从错题回看") { PendingDiagrams(desk, pending) }
+        }
+        item { Subhead("章节", "${book.chapters.size} 章") }
+        items(book.chapters, key = { it.number }) { chapter ->
+            QuietRow("${chapter.number}.  ${chapter.label}") { desk.go(AtlasPage.Chapter(chapter.number)) }
+        }
+        item {
+            QuietFold("关于本课程") {
+                val source = outlineSource(book.course)
+                SourceLink(source.title, source.url)
+                Hint("图解与自评不是协会原题或投资建议。自评和笔记单独保存在本机，不计入做题次数。")
+                if (!vm.installed) Hint("此安装包可离线看图解，不含个人题库或讲义。")
             }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$count/${book.cards.size}", color = Ink, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-            Text("已自评", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
         }
     }
 }

@@ -29,7 +29,6 @@ import kotlinx.coroutines.*
 
 
 private val days=listOf("一","二","三","四","五","六","日")
-private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考试")
 
 @Composable private fun WeeklyStrip(vm:StudyModel){
     val day=vm.coach.day
@@ -68,124 +67,6 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
     }
 }
 
-@Composable private fun TodayCard(vm:StudyModel){
-    val stats=vm.stats
-    val goal=vm.coach.goal
-    val logs=vm.records
-    val day=vm.coach.day
-    val course=vm.subject!!
-    val done=stats.today
-    val round=vm.ongoingRound
-    var change by remember{mutableStateOf(false)}
-    val complete=done>=goal
-    val batch=if(complete)10 else minOf(goal-done,10)
-    val nonce=vm.batchNonce
-    val mix by produceState<TodaySet?>(null,logs,day,goal,course,done,nonce,round){
-        value=null
-        if(round==null)value=withContext(Dispatchers.Default){dailyBatch(course,logs,day,goal,done,nonce)}
-    }
-    val bg=if(isNight)listOf(Color(0xff173b40),Color(0xff184242)) else listOf(Color(0xffdef5eb),Color(0xffc8efea))
-    val narrow=compactStudyWidth()
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-        .background(Brush.linearGradient(bg)).padding(start=19.dp,end=19.dp,bottom=17.dp,top=15.dp)){
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f)){
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(if(complete)"今日已达标" else "今日练习",color=Ink,fontSize=16.sp,lineHeight=22.sp,fontWeight=FontWeight.SemiBold)
-                }
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Text(done.toString(),color=Pine,fontSize=if(done>=100&&narrow)26.sp else if(done>=100||narrow)34.sp else 41.sp,lineHeight=49.sp,fontWeight=FontWeight.Bold,
-                        letterSpacing=(-1.25).sp)
-                    Text("  /  $goal 题",Modifier.padding(top=10.dp),fontSize=16.sp,lineHeight=23.sp,color=Ink,fontWeight=FontWeight.Medium)
-                }
-                Spacer(Modifier.height(8.dp))
-                Track(done.toFloat()/goal,Modifier.fillMaxWidth(.93f),base=Pine.copy(.15f),height=6)
-            }
-            val side=if(narrow)83.dp else 115.dp
-            Box(Modifier.size(side),contentAlignment=Alignment.Center){
-                Illustration("sail", Modifier.fillMaxSize())
-            }
-        }
-        val fresh=mix?.fresh?:0
-        val old=(mix?.spots?.size?:batch)-fresh
-        val summary=when{
-            round!=null->"本组已答 ${round.answered} / ${round.items.size} 题"
-            mix==null->"本组 $batch 题"
-            mix?.spots?.isEmpty()==true->"暂无可推荐题目"
-            old==0->"$fresh 道新题"
-            fresh==0->"复习 $old 题"
-            else->"复习 $old 题  ·  新学 $fresh 题"
-        }
-        if(narrow)Hint(summary,Modifier.padding(top=10.dp),Ink)
-        Spacer(Modifier.height(if(narrow)12.dp else 8.dp))
-        Button(onClick=vm::todayPractice,shape=RoundedCornerShape(15.dp),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),
-            contentPadding=PaddingValues(horizontal=16.dp,vertical=11.dp),
-            colors=ButtonDefaults.buttonColors(containerColor=Color(0xff075e5d),contentColor=Color.White)){
-            Text(if(round!=null)"继续练习" else if(complete)"继续加练" else "开始学习",fontSize=17.sp,lineHeight=24.sp,fontWeight=FontWeight.Bold)
-            Spacer(Modifier.width(10.dp))
-            if(!narrow)Text(summary,Modifier.weight(1f),color=Color(0xffdffaf2),fontSize=13.sp,lineHeight=19.sp,textAlign=TextAlign.End)
-            Spacer(Modifier.width(7.dp))
-            Icon(StudyIcons.arrowRight,null,Modifier.size(21.dp))
-        }
-        if(round!=null){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Hint("从第 ${round.next+1} 题接着做",Modifier.weight(1f),Ink)
-                TextButton({change=true},contentPadding=PaddingValues(horizontal=3.dp)){Text("换一组",fontSize=14.sp)}
-            }
-        }
-    }
-    if(change)AlertDialog(onDismissRequest={change=false},title={Heading("换一组练习？",20)},
-        text={Text("当前这组未答完的题序将被替换。已答题目、错题和今天的统计会保留。")},
-        confirmButton={TextButton({change=false;vm.newDaily()}){Text("换一组")}},
-        dismissButton={TextButton({change=false}){Text("继续原组")}})
-}
-
-@Composable private fun DailyTools(vm:StudyModel){
-    val icons=listOf(StudyIcons.spark,StudyIcons.cards,StudyIcons.notebookPen,StudyIcons.timer)
-    val bg=listOf(Mist,lilac,Peach,RightBg)
-    val ink=listOf(Pine,Plum,Coral,Good)
-    val narrow=compactStudyWidth()
-    Row(Modifier.fillMaxWidth()){
-        icons.forEachIndexed{i,icon->
-            Column(Modifier.weight(1f).clip(controlShape).clickable {
-                when(i){
-                    0->vm.chapters()
-                    1->vm.recallBatch()
-                    2->vm.review(Review.Mistakes)
-                    else->vm.showMocks()
-                }
-            }.padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                BadgeIcon(icon,bg[i],ink[i],46)
-                Spacer(Modifier.height(7.dp))
-                Text(shortcuts[i],fontWeight=FontWeight.Medium,color=Ink,textAlign=TextAlign.Center,fontSize=if(narrow)13.sp else 14.sp,lineHeight=21.sp)
-            }
-        }
-    }
-}
-
-@Composable private fun ContinueStudy(vm:StudyModel){
-    val data=vm.subject!!
-    val exam=vm.coach.exam?.takeIf{!it.finished}
-    val recent=vm.lastLesson
-    val history=vm.records
-    val due=remember(history,vm.coach.day){vm.coach.due(data,history).size}
-    val cards=remember(vm.coach.memory,vm.coach.day){vm.coach.dueCards(data).size}
-    Column{
-        Subhead("接着学","全部笔记"){vm.push(Screen.Notes)}
-        if(exam!=null)StudyLine("继续限时模拟","已选 ${exam.picks.size} / ${exam.ids.size} 题，计时中",StudyIcons.timer,Amber,cream){vm.examPage(exam.pos)}
-        if(vm.lastTitle.isNotBlank()&&!(vm.lastTitle=="今日练习"&&vm.ongoingRound!=null))StudyLine(vm.lastTitle,"继续练习 · 第 "+vm.lastNumber+" 题",StudyIcons.clipboardCheck,Pine,Mist){vm.resume()}
-        if(due>0)StudyLine("到期复习","有 $due 道题需要巩固",StudyIcons.review,Coral,Peach){vm.exerciseDue()}
-        if(cards>0)StudyLine("回忆自测","有 $cards 个考点等待回忆",StudyIcons.cards,Plum,lilac){vm.recallBatch()}
-        if(exam==null&&due==0&&vm.lastTitle.isBlank()){
-            val repeated=data.review.history.count{it.wrong>=2}
-            if(repeated>0)StudyLine("重复错题","站内错过至少两次 · $repeated 题",StudyIcons.review,Coral,Peach){vm.review(Review.Repeated)}
-        }
-        StudyLine(recent?.title?:"翻阅考点",recent?.let{it.pages+" · 继续阅读"}?:"共 ${vm.stats.topics} 条 · 讲义与速记",
-            StudyIcons.book,Ocean,Sky){if(recent==null)vm.home(Screen.Read)else vm.read(recent)}
-    }
-}
-
 @Composable fun StudyLine(title:String,detail:String,icon:ImageVector,fg:Color=Pine,bg:Color=Mist,click:()->Unit){
     Row(Modifier.fillMaxWidth().clip(controlShape).clickable(onClick=click).padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
         BadgeIcon(icon,bg,fg,41)
@@ -197,89 +78,98 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
     }
 }
 
-@Composable private fun DailyWorkspace(vm: StudyModel) {
-    val desk = vm.atlas
-    var action by rememberSaveable(vm.course) {
-        mutableIntStateOf(if (vm.ongoingRound != null || vm.stats.today > 0) 1 else 0)
-    }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AtlasPicker(listOf("图解学习", "今日练习"), action) { action = it }
-        when {
-            action == 1 -> TodayCard(vm)
-            !desk.ready -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            else -> {
-                val book = StudyAtlas.book(vm.course)
-                val plan = atlasRoute(desk, book)
-                val resume = desk.resume(book)
-                val card = plan.due.firstOrNull() ?: resume ?: plan.batch.firstOrNull() ?: book.cards.first()
-                Column(Modifier.fillMaxWidth()) {
-                    BeaconHeader(
-                        when {
-                            desk.readOnly -> "记录只读 · 可进入地图重试"
-                            plan.due.isNotEmpty() -> "待回忆 ${plan.due.size} 张 · 从这里开始"
-                            resume != null -> "上次看到这里"
-                            else -> "本次推荐 · ${card.scene.code}"
-                        },
-                        card.scene.title, "已自评 ${plan.reviewed} / ${book.cards.size}"
-                    ) {
-                        BeaconButton("先看图解", plan.due.isEmpty()) { vm.openAtlas(section = card.scene.code) }
-                        BeaconButton(if (plan.due.isNotEmpty()) "回忆 ${plan.batch.size} 张" else "打开这张卡",
-                            main = plan.due.isNotEmpty()) {
-                            if (plan.due.isNotEmpty()) vm.openAtlas(round = true) else vm.openAtlas(code = card.code)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                        TextButton(onClick = { vm.openAtlas() }) { Text("学习地图") }
-                        TextButton(onClick = { vm.openAtlas(labs = true) }) { Text("图解实验") }
-                    }
-                }
-            }
-        }
+@Composable private fun PracticeEntry(vm: StudyModel) {
+    val round = vm.ongoingRound
+    val count = vm.stats.today
+    val goal = vm.coach.goal
+    val exam = vm.coach.exam?.takeIf { !it.finished }
+    Column {
+        QuietRow(
+            when {
+                round != null -> "继续练习"
+                count >= goal -> "继续加练"
+                else -> "开始练习"
+            },
+            round?.let { "第 ${it.next + 1} / ${it.items.size} 题" }
+                ?: "今天 $count / $goal 题",
+            StudyIcons.quiz, vm::todayPractice
+        )
+        if (exam != null) QuietRow("继续限时模拟", "计时中 · 已选 ${exam.picks.size} / ${exam.ids.size} 题",
+            StudyIcons.timer) { vm.examPage(exam.pos) }
     }
 }
 
-@Composable fun Dashboard(vm:StudyModel){
-    val wide=with(LocalDensity.current){LocalWindowInfo.current.containerSize.width.toDp()>=800.dp}
-    val d=LocalDate.ofEpochDay(vm.coach.day)
-    val count=vm.stats
-    LazyColumn(contentPadding=PaddingValues(start=20.dp,end=20.dp,top=5.dp,bottom=32.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+@Composable private fun StudyUtilities(vm: StudyModel) {
+    val data = vm.subject!!
+    val history = vm.records
+    val due = remember(data, history, vm.coach.day) { vm.coach.due(data, history).size }
+    val last = vm.lastLesson
+    var change by rememberSaveable { mutableStateOf(false) }
+    QuietFold("更多学习功能", symbol = StudyIcons.ellipsis) {
+        QuietRow("学习计划", symbol = StudyIcons.calendarDays) { vm.push(Screen.Plan) }
+        QuietRow("错题本", symbol = StudyIcons.notebookPen) { vm.review(Review.Mistakes) }
+        if (due > 0) QuietRow("到期题", "$due 道需要巩固", StudyIcons.review) { vm.exerciseDue() }
+        QuietRow("薄弱考点", symbol = StudyIcons.graph, onClick = vm::openWeak)
+        QuietRow("考点自测", symbol = StudyIcons.cards) { vm.recallBatch() }
+        QuietRow("模拟考试", symbol = StudyIcons.timer) { vm.showMocks() }
+        QuietRow("AI 带学", symbol = StudyIcons.spark) { vm.chapters() }
+        if (vm.lastTitle.isNotBlank() && vm.lastTitle != "今日练习")
+            QuietRow(vm.lastTitle, "回到第 ${vm.lastNumber} 题", StudyIcons.clipboardCheck) { vm.resume() }
+        QuietRow(last?.title ?: "翻阅考点", if (last != null) "接着读讲义" else "", StudyIcons.book) {
+            if (last == null) vm.home(Screen.Read) else vm.read(last)
+        }
+        QuietRow("全部笔记", symbol = StudyIcons.files) { vm.push(Screen.Notes) }
+        if (vm.ongoingRound != null) QuietRow("换一组练习") { change = true }
+    }
+    if (change) AlertDialog(onDismissRequest = { change = false }, title = { Heading("换一组练习？",20) },
+        text = { Text("这组未答完的题序会换掉。已答题目、错题和今天的统计会保留。") },
+        confirmButton = { TextButton({ change = false; vm.newDaily() }) { Text("换一组") } },
+        dismissButton = { TextButton({ change = false }) { Text("继续原组") } })
+}
+
+@Composable fun Dashboard(vm: StudyModel) {
+    val desk = vm.atlas
+    val book = StudyAtlas.book(vm.course)
+    val plan = atlasRoute(desk, book)
+    val resume = desk.resume(book)
+    val current = resume ?: plan.batch.firstOrNull() ?: book.cards.first()
+    LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)) {
         item {
-            Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()){
-                Column(Modifier.weight(1f)){
-                    Text(Course.names.getValue(vm.course),color=Ink,fontWeight=FontWeight.Bold,fontSize=21.sp,
-                        lineHeight=29.sp,style=LocalTextStyle.current.copy(lineBreak=androidx.compose.ui.text.style.LineBreak.Heading))
-                    Hint("${d.monthValue} 月 ${d.dayOfMonth} 日  星期"+days[d.dayOfWeek.value-1],Modifier.padding(top=3.dp))
-                }
-                TextButton(onClick={vm.push(Screen.Plan)},contentPadding=PaddingValues(horizontal=3.dp)){
-                    Icon(StudyIcons.calendarDays,null,Modifier.size(17.dp));Spacer(Modifier.width(6.dp));Text("学习计划",fontSize=14.sp)
-                }
+            Column {
+                Heading("学习", 27)
+                Hint(Course.names.getValue(vm.course), Modifier.padding(top = 3.dp))
             }
         }
-        if(wide)item {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(30.dp)){
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(14.dp)){DailyWorkspace(vm);DailyTools(vm);Subhead("本周记录");WeeklyStrip(vm)}
-                Column(Modifier.weight(1f)){ContinueStudy(vm)}
-            }
-        }else{
-            item{DailyWorkspace(vm)}
-            item{DailyTools(vm)}
-            item{HorizontalDivider(Modifier.padding(top=2.dp),color=Line)}
-            item{ContinueStudy(vm)}
-            item{Column{Subhead("本周记录");WeeklyStrip(vm)}}
+        item {
+            if (desk.ready) StudyStartCard(
+                if (resume != null) "上次学到" else "从这里开始",
+                current.scene.title,
+                "第 ${current.scene.chapter} 章 · ${current.scene.code}"
+            ) { vm.openAtlas(section = current.scene.code) }
+            else LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        item{
-            HorizontalDivider(color=Line)
-            Spacer(Modifier.height(10.dp))
-            Subhead("学习进度","薄弱考点"){vm.openWeak()}
-            WhiteCard{
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                    DataPoint(count.answered.toString(),"已练试题")
-                    DataPoint(if(count.tries==0)"—" else "${count.hits*100/count.tries}%","历史正确率")
-                    DataPoint(vm.coach.daily.count{it.value>0}.toString()+" 天","学习天数")
-                }
-                Spacer(Modifier.height(16.dp))
-                Track(count.answered.toFloat()/count.questions.coerceAtLeast(1))
-                Hint("已练 ${count.answered} / ${count.questions} 道不同试题",Modifier.padding(top=8.dp))
+        item {
+            Column {
+                PracticeEntry(vm)
+                HorizontalDivider(color = Line)
+                QuietRow("章节图解", symbol = StudyIcons.book) { vm.openAtlas() }
+                if (desk.ready && plan.batch.isNotEmpty() && !desk.readOnly)
+                    QuietRow("回忆 ${plan.batch.size} 张",
+                        if (plan.due.isNotEmpty()) "${plan.due.size} 张已到期" else "", StudyIcons.review) {
+                        vm.openAtlas(round = true)
+                    }
+            }
+        }
+        item { StudyUtilities(vm) }
+        item {
+            QuietFold("学习进度", symbol = StudyIcons.graph) {
+                val count = vm.stats
+                WeeklyStrip(vm)
+                val total = count.questions.coerceAtLeast(1)
+                Track(count.answered.toFloat() / total)
+                Hint("已练 ${count.answered} / ${count.questions} 道不同试题" +
+                    if (count.tries > 0) " · 正确率 ${count.hits * 100 / count.tries}%" else "")
             }
         }
     }
