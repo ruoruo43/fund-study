@@ -24,6 +24,7 @@ internal data class AtlasSnapshot(
 internal interface AtlasArchive : AutoCloseable {
     fun read(): AtlasSnapshot
     fun write(course: Int, code: String, mark: AtlasMark)
+    fun addAll(entries: List<AtlasEntry>)
     fun prefer(key: String, value: String)
 }
 
@@ -78,6 +79,18 @@ internal class AtlasStore(context: Context) :
             arrayOf<Any>(ATLAS_EDITION, course, code, mark.level, mark.lastDay, mark.dueDay, mark.misses,
                 if (mark.pinned) 1 else 0, mark.note)
         )
+    }
+
+    override fun addAll(entries: List<AtlasEntry>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            // Guard against an out-of-date preview even if a different writer appeared.
+            val existing = read()
+            check(existing.newEntries(entries).size == entries.size)
+            entries.forEach { write(it.course, it.code, it.mark) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
     override fun prefer(key: String, value: String) {

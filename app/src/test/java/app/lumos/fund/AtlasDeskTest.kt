@@ -22,6 +22,12 @@ class AtlasDeskTest {
             check(!fail)
             notes = notes.withPreference(key, value)
         }
+        override fun addAll(entries: List<AtlasEntry>) {
+            check(!fail)
+            val start = notes
+            entries.forEach { check(start.records[it.course]?.get(it.code) == null) }
+            entries.forEach { write(it.course, it.code, it.mark) }
+        }
         override fun close() {}
     }
 
@@ -35,6 +41,32 @@ class AtlasDeskTest {
     private fun open(io: CoroutineDispatcher = Dispatchers.Unconfined) =
         AtlasDesk(store, scope, { alerts += it }, io) { today }
     @org.junit.After fun tearDown() { scope.cancel() }
+
+    @Test fun confirmedTransferIsAtomicAndNeverReplacesLocalAnswersOrNotes() {
+        val desk = open()
+        desk.writeNote(a, "本地笔记")
+        val b = equity.byCode.getValue(a.code)
+        val other = AtlasMark().rate(today, false).copy(note = "导入")
+        val entries = listOf(AtlasEntry(a.goal.key, other), AtlasEntry(b.goal.key, other))
+        assertEquals(1, desk.preview(entries).size)
+        var count = -1
+        store.fail = true
+        desk.restore(entries) { count = it }
+        assertEquals(-1, count)
+        assertEquals(AtlasMark(), desk.mark(b))
+        assertEquals("本地笔记", desk.mark(a).note)
+        store.fail = false
+        desk.restore(entries) { count = it }
+        assertEquals(1, count)
+        val reopened = open()
+        assertEquals(2, reopened.backup().size)
+        assertEquals(0, reopened.preview(entries).size)
+        assertEquals(other, reopened.mark(b))
+        assertEquals("本地笔记", reopened.mark(a).note)
+        assertFalse(reopened.mark(a).rated)
+        reopened.restore(entries) { count = it }
+        assertEquals(0, count)
+    }
 
     @Test fun onlyExplicitRecallChangesScheduleAndAllStateSurvivesReopen() {
         val desk = open()

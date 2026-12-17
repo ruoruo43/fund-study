@@ -80,6 +80,36 @@ internal class AtlasDesk(
         }
     }
 
+    fun backup(): List<AtlasEntry> = snapshot.entries()
+    fun preview(entries: List<AtlasEntry>) = snapshot.newEntries(entries)
+
+    /** Re-check conflicts at commit, not only when previewing. No partial imports. */
+    fun restore(entries: List<AtlasEntry>, saved: (Int) -> Unit) {
+        if (!ready || readOnly || saving) {
+            alert("当前无法写入图解记录，请稍后重试。")
+            return
+        }
+        saving = true
+        scope.launch {
+            try {
+                val count = mutex.withLock {
+                    val changes = preview(entries)
+                    if (changes.isNotEmpty()) {
+                        val updated = changes.fold(snapshot) { state, entry ->
+                            state.withMark(entry.course, entry.code, entry.mark)
+                        }
+                        withContext(io) { archive.addAll(changes) }
+                        snapshot = updated
+                    }
+                    changes.size
+                }
+                saved(count)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { alert("导入未完成，原记录已保留。请检查剩余空间。") }
+            finally { saving = false }
+        }
+    }
+
     fun reset() {
         stack = listOf(AtlasPage.Home)
         launchId++

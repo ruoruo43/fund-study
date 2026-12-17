@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
     var legal by remember{mutableStateOf(false)}
     var privacy by remember{mutableStateOf(false)}
     val context=LocalContext.current
+    val exchange=rememberAtlasExchange(vm)
     Column{
         Top("设置",vm::back)
         LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(14.dp)){
@@ -48,7 +49,7 @@ import androidx.compose.ui.semantics.semantics
                         Heading(if(BuildConfig.ATLAS_PREVIEW)"知屿 · 图解体验" else "知屿 · 基金从业",20)
                         Hint("Android 版 "+BuildConfig.VERSION_NAME,Modifier.padding(top=4.dp),Pine)
                         Hint("75 幅图解 · 260 个考点 · "+AtlasLab.entries.size+" 组实验",Modifier.padding(top=10.dp))
-                        if(vm.installed)Hint("5,251 道试题 · 784 条原讲义")
+                        vm.subject?.let { Hint("本科 ${it.all.size} 道试题 · ${it.topics.size} 条讲义") }
                     }
                     Icon(StudyIcons.graduationCap,null,Modifier.size(41.dp),tint=Pine)
                 }
@@ -61,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
                     StudyLine("应用更新","检查新版本或验证本地安装包",StudyIcons.arrowUpRight){vm.push(Screen.Update)}
                 }
             }
+            item{StudyLine("图解记录备份","导出或导入两科自评、收藏和笔记",StudyIcons.files,Good,RightBg){exchange()}}
             item{WhiteCard{DisplayControls(vm)}}
             item{FontControls(vm)}
             item{
@@ -74,9 +76,9 @@ import androidx.compose.ui.semantics.semantics
     }
     if(privacy)AlertDialog(onDismissRequest={privacy=false},title={Heading("数据与隐私")},
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(13.dp)){
-            Text("图解自评、收藏和笔记仅存本机，不发送给 AI。浏览或查看答案不增加做题次数。卸载或清除数据会移除本机资料和进度。")
+            Text("图解自评、收藏和笔记默认仅存本机，不发送给 AI。手动导出的备份是明文，所选位置可能由云盘提供。浏览或查看答案不增加做题次数。卸载或清除数据会移除本机资料和进度。")
             Text("点击核对来源时，会将对应公开网址交给外部浏览器打开，不会附带学习记录。")
-            if(BuildConfig.ATLAS_PREVIEW)Text("这是独立安装的图解体验版，不含个人学习库，不申请联网或安装更新权限。记录与正式版相互独立。")
+            if(BuildConfig.ATLAS_PREVIEW)Text("这是独立安装的图解体验版，不含个人学习库，不申请联网或安装更新权限。记录与正式版分开，可手动备份和导入。")
             else {
             Text("开始带学或主动提问后才会将相应讲义、问题和本次对话发往所选服务。不会截屏，也不会读取其他应用。你可以在发送之前预览材料。")
             Text("学习资料只供本人使用。请仅向有权处理这些内容的服务发送材料。AI 可能出错，数字、公式和法规请核对资料原文与现行考纲。")
