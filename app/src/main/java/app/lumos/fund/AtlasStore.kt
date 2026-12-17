@@ -3,6 +3,7 @@ package app.lumos.fund
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 
 internal const val ATLAS_NOTE_LIMIT = 600
 internal const val PREF_COURSE = "course"
@@ -82,15 +83,12 @@ internal class AtlasStore(context: Context) :
     }
 
     override fun addAll(entries: List<AtlasEntry>) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
+        writableDatabase.transaction {
             // Guard against an out-of-date preview even if a different writer appeared.
             val existing = read()
             check(existing.newEntries(entries).size == entries.size)
             entries.forEach { write(it.course, it.code, it.mark) }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        }
     }
 
     override fun prefer(key: String, value: String) {

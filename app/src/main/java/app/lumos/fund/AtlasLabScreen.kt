@@ -216,15 +216,17 @@ private val AtlasLab.pictureName get() = when (this) {
     }
 }
 
+private fun Modifier.plotLabel(plot: AtlasPlot) = semantics { contentDescription = plot.summary }
+
 @Composable private fun Breakdown(
-    plot: AtlasPlot.Parts, colors: List<Color>, descriptor: Modifier
+    plot: AtlasPlot.Parts, colors: List<Color>
 ) {
     val total = plot.points.sum()
     val base = Line
     val small = compactStudyWidth()
     val size = if (small) 88.dp else 110.dp
     @Composable fun donut() {
-        Box(Modifier.size(size).then(descriptor), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size).plotLabel(plot), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize().padding(8.dp)) {
                 val pen = Stroke(14.dp.toPx())
                 drawArc(base, 0f, 360f, false, style = pen)
@@ -265,7 +267,7 @@ private val AtlasLab.pictureName get() = when (this) {
     }
 }
 
-@Composable private fun CurveChart(plot: AtlasPlot.Curve, descriptor: Modifier, miniature: Boolean, onPoint: ((Int) -> Unit)?) {
+@Composable private fun CurveChart(plot: AtlasPlot.Curve, miniature: Boolean, onPoint: ((Int) -> Unit)?) {
     val points = plot.points
     val base = Line
     val accent = if (points[plot.focus] < 0.0) Coral else Pine
@@ -295,7 +297,7 @@ private val AtlasLab.pictureName get() = when (this) {
         }
     }
     Canvas(Modifier.fillMaxWidth().height(if (miniature) 50.dp else 126.dp)
-        .padding(horizontal = 3.dp, vertical = if (miniature) 5.dp else 12.dp).then(descriptor).then(tap)) {
+        .padding(horizontal = 3.dp, vertical = if (miniature) 5.dp else 12.dp).plotLabel(plot).then(tap)) {
         val left = (labelWidth + 9.dp.toPx()).coerceAtMost(size.width * .47f)
         val right = size.width - 6.dp.toPx()
         val width = right - left
@@ -354,13 +356,12 @@ private val AtlasLab.pictureName get() = when (this) {
     val colors = listOf(Pine, Color(0xffe4962e), if (isNight) Color(0xff92bdeb) else Color(0xff497ab0))
     val grey = Line
     val loss = Coral
-    val descriptor = Modifier.semantics { contentDescription = plot.summary }
     when (plot) {
         is AtlasPlot.Parts -> {
-            if (!miniature) { Breakdown(plot, colors, descriptor); return }
+            if (!miniature) { Breakdown(plot, colors); return }
             val total = plot.points.sum()
             Canvas(Modifier.fillMaxWidth().height(11.dp).clip(CircleShape)
-                .background(grey).then(descriptor)) {
+                .background(grey).plotLabel(plot)) {
                 if (total == 0.0) return@Canvas
                 var x = 0f
                 plot.points.forEachIndexed { index, part ->
@@ -370,13 +371,13 @@ private val AtlasLab.pictureName get() = when (this) {
                 }
             }
         }
-        is AtlasPlot.Curve -> CurveChart(plot, descriptor, miniature, onPoint)
+        is AtlasPlot.Curve -> CurveChart(plot, miniature, onPoint)
         is AtlasPlot.Bridge -> {
             val p = plot.points
             val starts = listOf(0.0, p[0], p[0] + p[1], 0.0)
             val ends = starts.zip(p, Double::plus)
             Canvas(Modifier.fillMaxWidth().height(if (miniature) 45.dp else 87.dp)
-                .padding(vertical = 5.dp).then(descriptor)) {
+                .padding(vertical = 5.dp).plotLabel(plot)) {
                 val low = minOf(0.0, ends.min())
                 val high = maxOf(0.0, ends.max())
                 val span = (high - low).coerceAtLeast(1.0)
