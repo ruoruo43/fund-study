@@ -9,7 +9,7 @@ import kotlinx.coroutines.*
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class Screen { Home, Bank, Read, Review, PaperList, Question, Lesson, Settings, Api, Update, Finder, Exam, Result, Plan, Notes, Chapters, Classroom, MockHub, AiPaper, MistakeTopics, RetryAi, Outline }
+enum class Screen { Home, Bank, Read, Review, PaperList, Question, Lesson, Settings, Api, Update, Finder, Exam, Result, Plan, Notes, Chapters, Classroom, MockHub, AiPaper, MistakeTopics, RetryAi, Outline, Atlas }
 enum class Review { Mistakes, Bookmarks, Repeated, High, Intersection, History }
 data class Turn(val question:String, val answer:String)
 data class Summary(val size:Int, val correct:Int, val total:Int)
@@ -32,6 +32,20 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     var installed by mutableStateOf(false);private set
     var percent by mutableIntStateOf(0);private set
     var alert by mutableStateOf<String?>(null)
+    internal val atlas=AtlasDesk(AtlasStore(app), viewModelScope, { alert=it })
+    internal fun openAtlas(code:String?=null, round:Boolean=false, labs:Boolean=false){
+        if(busy||loading)return
+        val selected=if(installed)course else atlas.preferred
+        val book=StudyAtlas.book(selected)
+        atlas.reset()
+        atlas.syncDay()
+        when{
+            code!=null && code in book.byCode -> atlas.go(AtlasPage.Cue(code))
+            labs -> atlas.go(AtlasPage.Labs)
+            round && atlas.ready && !atlas.readOnly -> atlas.begin(book.route(atlas.marks(selected),atlas.day).batch)
+        }
+        push(Screen.Atlas)
+    }
     private val logMap=mutableStateMapOf<String,Record>()
     val records:Map<String,Record> get()=logMap.toMap()
     var lastPositions by mutableStateOf<Map<String,Int>>(emptyMap());private set
@@ -143,6 +157,7 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     }
     private var lastDay=LocalDate.now().toEpochDay()
     fun syncDate(){
+        atlas.syncDay()
         val day=LocalDate.now().toEpochDay()
         if(installed&&lastDay!=day){coach.today();refresh();lastDay=day}
     }

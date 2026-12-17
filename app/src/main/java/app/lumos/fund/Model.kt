@@ -45,6 +45,7 @@ data class SubjectData(
     val review: ReviewData, val earlier: ReviewData, val all: List<Spot>,
     val membership: Map<String, List<String>>, val highCount: Int, val keys: Map<String,String>, val flags:Map<String,String> = emptyMap(), val inferred:Set<String> = emptySet()
 ) {
+    internal val atlasMaterials by lazy { CourseMaterials(syllabus(course,papers,topics)) }
     val eligible=all.filterNot{it.qid in flags}
     val byId:Map<String,Spot> = all.associateBy { it.qid }
     val topicById=topics.associateBy{it.id}

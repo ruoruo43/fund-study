@@ -7,6 +7,10 @@ plugins {
 // Explicit local-only build. A normal build has an empty asset source set.
 def embeddedPath = providers.gradleProperty("privateLibraryDir").orNull
 def localAssets = embeddedPath ? rootProject.file(embeddedPath).canonicalFile : null
+def atlasPreview = project.hasProperty('atlasPreview')
+if (atlasPreview && (embeddedPath || project.hasProperty('qaPrevious'))) {
+    throw new GradleException('An atlas preview must be a current build without private material')
+}
 def assetHash = ''
 if (localAssets != null) {
     def bundle = new File(localAssets, "study.bundle")
@@ -24,22 +28,29 @@ if (localAssets != null) {
 }
 
 android {
+    if (atlasPreview) {
+        sourceSets.debug.res.srcDir 'src/preview/res'
+        sourceSets.release.res.srcDir 'src/preview/res'
+        sourceSets.debug.manifest.srcFile 'src/preview/AndroidManifest.xml'
+        sourceSets.release.manifest.srcFile 'src/preview/AndroidManifest.xml'
+    }
     sourceSets.main.assets.srcDirs = localAssets == null ? [] : [localAssets]
     androidResources { noCompress += ['bundle', 'ttf'] }
     namespace 'app.lumos.fund'
     compileSdk 35
     defaultConfig {
-        applicationId 'app.lumos.fund'
+        applicationId (atlasPreview ? 'app.lumos.fund.atlas' : 'app.lumos.fund')
+        buildConfigField 'boolean', 'ATLAS_PREVIEW', atlasPreview.toString()
         buildConfigField 'String', 'LIBRARY_SHA256', '"' + assetHash + '"'
         minSdk 28
         targetSdk 35
-        versionCode (project.hasProperty("qaPrevious") ? 10300 : 10301)
-        versionName (project.hasProperty("qaPrevious") ? "1.3.0" : "1.3.1")
+        versionCode (project.hasProperty("qaPrevious") ? 10301 : 10400)
+        versionName (project.hasProperty("qaPrevious") ? "1.3.1" : (atlasPreview ? "1.4.0-preview" : "1.4.0"))
         resConfigs 'zh', 'en'
     }
     signingConfigs {
         release {
-            if (System.getenv('FUND_KEYSTORE')) {
+            if (!atlasPreview && System.getenv('FUND_KEYSTORE')) {
                 storeFile file(System.getenv('FUND_KEYSTORE'))
                 storePassword System.getenv('FUND_SIGN_PASS')
                 keyAlias 'fundstudy'
@@ -51,7 +62,7 @@ android {
         debug { applicationIdSuffix '.debug' }
         release {
             debuggable false
-            if (System.getenv('FUND_KEYSTORE')) signingConfig signingConfigs.release
+            if (!atlasPreview && System.getenv('FUND_KEYSTORE')) signingConfig signingConfigs.release
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

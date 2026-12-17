@@ -304,12 +304,18 @@ class Library(private val context: Context) {
     }
     fun warm(s:Int){ index(s,false); index(s,true) }
     private val nearby=LruCache<String,Connections>(2)
-    internal fun matchPractice(data:SubjectData,t:Lesson):List<Spot>{
+    private fun relatedPractice(data:SubjectData,title:String,details:String):List<Spot>{
         val key="q"+data.course
         val graph=nearby.get(key)?:Connections(data.eligible.map{Fragment(it.qid,it.hint,it.short)}).also{nearby.put(key,it)}
-        val ids=graph.near(t.topic.title,t.topic.section+" "+t.text)
-        return ids.mapNotNull(data.byId::get)
+        return graph.near(title,details).mapNotNull(data.byId::get)
     }
+    internal fun matchPractice(data:SubjectData,t:Lesson):List<Spot> =
+        relatedPractice(data,t.topic.title,t.topic.section+" "+t.text)
+
+    internal fun atlasMaterial(data:SubjectData,card:AtlasCard):AtlasMaterial =
+        resolveAtlasMaterial(data,card){
+            relatedPractice(data,card.goal.label,card.question+" "+card.explanation)
+        }
     internal fun matchNotes(data:SubjectData,q:Question):List<Topic>{
         val key="t"+data.course
         val graph=nearby.get(key)?:Connections(query("SELECT id,title,section,substr(content,1,130) FROM topics WHERE subject=?",

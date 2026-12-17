@@ -65,4 +65,20 @@ class StudyRouteTest {
             designPaper(1, 2026, 5, 1L, syllabus(1, papers, topics), setOf("1.1.a"))
         }
     }
+
+    @Test fun atlasLinksUseEligibleSameCourseItemsAndPreferExactLabels() {
+        val card = StudyAtlas.book(3).cards.first()
+        val exact = data.copy(all = pool.map { it.copy(hint = card.goal.label) })
+        val links = resolveAtlasMaterial(exact, card) { error("must not run fuzzy matching") }
+        assertTrue(links.exact)
+        assertEquals(10, links.spots.size)
+        assertTrue(links.spots.none { it.qid in data.flags })
+        val related = resolveAtlasMaterial(data, card) { pool + pool + pool.first().copy(qid = "missing") }
+        assertFalse(related.exact)
+        assertEquals(10, related.spots.distinctBy { it.qid }.size)
+        assertFalse(related.spots.any { it.qid == "missing" || it.qid in data.flags })
+        assertTrue(resolveAtlasMaterial(data, StudyAtlas.book(1).cards.first()) {
+            error("cross-course lookup")
+        }.spots.isEmpty())
+    }
 }

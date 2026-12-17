@@ -78,6 +78,10 @@ import kotlinx.coroutines.delay
                     SourceLink("查看协会原文",Outline.notice(year))
                 }
             }
+            if(year==ATLAS_EDITION)item{
+                Group{EntryRow("图解学习地图","按考核编号找图解、实验与自评卡",
+                    {BadgeIcon(StudyIcons.layoutGrid)}){vm.openAtlas()}}
+            }
             if(policies.isNotEmpty())item{
                 Subhead("本期补充","共 ${policies.size} 条")
                 policies.forEach{bulletin->
@@ -114,10 +118,14 @@ import kotlinx.coroutines.delay
                     }
                     if(open==i)Column(Modifier.padding(start=16.dp,end=16.dp,bottom=18.dp)){
                         goals.forEach{goal->
-                            Row(Modifier.fillMaxWidth().padding(vertical=7.dp),verticalAlignment=Alignment.Top){
+                            Row(Modifier.fillMaxWidth().then(
+                                if(year==ATLAS_EDITION)Modifier.clickable{vm.openAtlas(code=goal.code)}.heightIn(min=48.dp)
+                                else Modifier
+                            ).padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
                                 Text(goal.code,color=Muted,modifier=Modifier.width(50.dp),fontSize=14.sp)
                                 Text(goal.label,modifier=Modifier.weight(1f).padding(end=5.dp),fontSize=15.sp,lineHeight=22.sp,color=Ink)
                                 Text(goal.ability,color=if(goal.level==3)Pine else Muted,fontSize=14.sp)
+                                if(year==ATLAS_EDITION)Icon(StudyIcons.chevronRight,"看图解",Modifier.size(17.dp),tint=Pine)
                             }
                         }
                     }
@@ -458,6 +466,9 @@ private fun dateLabel(time:Long)=Instant.ofEpochMilli(time).atZone(ZoneId.system
                             modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=controlShape){Text("重练错题")}
                         OutlinedButton(onClick={vm.showMocks(1,stat)},modifier=Modifier.weight(1f).heightIn(min=48.dp),
                             shape=controlShape,enabled=desk.archive.active==null){Text("再出一组")}
+                    }
+                    if(stat.year==ATLAS_EDITION && stat.code in StudyAtlas.book(vm.course).byCode){
+                        TextButton(onClick={vm.openAtlas(code=stat.code)}){Text("看对应图解与思路")}
                     }
                     if(desk.archive.active!=null)Hint("当前有未完成试卷，完成后可再出一组。")
                 }

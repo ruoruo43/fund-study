@@ -45,18 +45,19 @@ import androidx.compose.ui.semantics.semantics
             item{
                 Row(Modifier.fillMaxWidth().clip(cardShape).background(Mist).padding(18.dp),verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){
-                        Heading("知屿 · 基金从业",20)
+                        Heading(if(BuildConfig.ATLAS_PREVIEW)"知屿 · 图解体验" else "知屿 · 基金从业",20)
                         Hint("Android 版 "+BuildConfig.VERSION_NAME,Modifier.padding(top=4.dp),Pine)
-                        if(vm.installed)Hint("5,251 道试题 · 784 条考点",Modifier.padding(top=10.dp))
+                        Hint("75 幅图解 · 260 个考点 · "+AtlasLab.entries.size+" 组实验",Modifier.padding(top=10.dp))
+                        if(vm.installed)Hint("5,251 道试题 · 784 条原讲义")
                     }
                     Icon(StudyIcons.graduationCap,null,Modifier.size(41.dp),tint=Pine)
                 }
             }
-            item{
+            if(!BuildConfig.ATLAS_PREVIEW)item{
                 Column{
-                    StudyLine("AI 答疑与带学",if(vm.api.hasKey)URI(vm.api.url).host else "配置服务地址、模型和令牌",
+                    if(vm.installed)StudyLine("AI 答疑与带学",if(vm.api.hasKey)URI(vm.api.url).host else "配置服务地址、模型和令牌",
                         StudyIcons.spark,Plum,lilac){vm.push(Screen.Api)}
-                    HorizontalDivider(color=Line)
+                    if(vm.installed)HorizontalDivider(color=Line)
                     StudyLine("应用更新","检查新版本或验证本地安装包",StudyIcons.arrowUpRight){vm.push(Screen.Update)}
                 }
             }
@@ -64,7 +65,7 @@ import androidx.compose.ui.semantics.semantics
             item{FontControls(vm)}
             item{
                 Column{
-                    StudyLine("数据与隐私","学习记录、AI 发送范围与应用权限",StudyIcons.fileText,Ocean,Sky){privacy=true}
+                    StudyLine("数据与隐私",if(BuildConfig.ATLAS_PREVIEW)"本机记录与外部链接" else "学习记录、AI 发送范围与应用权限",StudyIcons.fileText,Ocean,Sky){privacy=true}
                     HorizontalDivider(color=Line)
                     StudyLine("使用的开源组件","AndroidX、Lucide、OpenMAIC 与字体许可",StudyIcons.libraryBig){legal=true}
                 }
@@ -73,10 +74,14 @@ import androidx.compose.ui.semantics.semantics
     }
     if(privacy)AlertDialog(onDismissRequest={privacy=false},title={Heading("数据与隐私")},
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(13.dp)){
-            Text("练习记录、收藏、笔记和带学进度保存在本机。卸载或清除数据会移除资料和进度。")
+            Text("图解自评、收藏和笔记仅存本机，不发送给 AI。浏览或查看答案不增加做题次数。卸载或清除数据会移除本机资料和进度。")
+            Text("点击核对来源时，会将对应公开网址交给外部浏览器打开，不会附带学习记录。")
+            if(BuildConfig.ATLAS_PREVIEW)Text("这是独立安装的图解体验版，不含个人学习库，不申请联网或安装更新权限。记录与正式版相互独立。")
+            else {
             Text("开始带学或主动提问后才会将相应讲义、问题和本次对话发往所选服务。不会截屏，也不会读取其他应用。你可以在发送之前预览材料。")
             Text("学习资料只供本人使用。请仅向有权处理这些内容的服务发送材料。AI 可能出错，数字、公式和法规请核对资料原文与现行考纲。")
             Text("检查版本与下载时才访问 GitHub，不需要更新令牌。安装须经 Android 确认。")
+            }
         }},confirmButton={TextButton({privacy=false}){Text("知道了")}})
     if(legal)AlertDialog(onDismissRequest={legal=false},title={Heading("开源许可")},
         text={Column(Modifier.verticalScroll(rememberScrollState())){

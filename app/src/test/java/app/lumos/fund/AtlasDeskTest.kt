@@ -169,4 +169,16 @@ class AtlasDeskTest {
         desk.choose(2)
         assertEquals(3, desk.preferred)
     }
+
+    @Test fun scopedReviewIncludesEarlyCardsOnlyAfterDueAndFreshCards() {
+        val group = law.cards.take(5)
+        val marks = mapOf(
+            group[0].code to AtlasMark().rate(79, true).rate(80, true),
+            group[1].code to AtlasMark().rate(75, false),
+            group[3].code to AtlasMark(pinned = true),
+            group[4].code to AtlasMark().rate(79, true)
+        )
+        assertEquals(listOf(1, 4, 3, 2, 0).map(group::get), focusedRecall(group + group, marks, 81))
+        assertTrue(focusedRecall(emptyList(), marks, 81).isEmpty())
+    }
 }

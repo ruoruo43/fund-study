@@ -199,9 +199,56 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
         Icon(StudyIcons.chevronRight,null,Modifier.size(18.dp),tint=Muted)
     }
 }
+
+@Composable private fun DailyWorkspace(vm: StudyModel) {
+    val desk = vm.atlas
+    var action by rememberSaveable(vm.course) {
+        mutableIntStateOf(if (vm.ongoingRound != null || vm.stats.today > 0) 1 else 0)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AtlasPicker(listOf("图解学习", "今日练习"), action) { action = it }
+        when {
+            action == 1 -> TodayCard(vm)
+            !desk.ready -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            else -> {
+                val book = StudyAtlas.book(vm.course)
+                val plan = atlasRoute(desk, book)
+                val resume = desk.resume(book)
+                val card = plan.due.firstOrNull() ?: resume ?: plan.batch.firstOrNull() ?: book.cards.first()
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp)).background(Wash).padding(16.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Hint(when {
+                                desk.readOnly -> "记录只读 · 可进入地图重试"
+                                plan.due.isNotEmpty() -> "待回忆 ${plan.due.size} 张 · 从这里开始"
+                                resume != null -> "上次看到这里"
+                                else -> "本次推荐 · ${card.code}"
+                            }, color = Pine)
+                            Spacer(Modifier.height(5.dp))
+                            Heading(card.goal.label, 21)
+                            Hint(card.scene.focus, Modifier.padding(top = 4.dp))
+                        }
+                        if (!compactStudyWidth()) {
+                            Spacer(Modifier.width(10.dp))
+                            ChapterRing(desk, book, plan.reviewed)
+                        }
+                    }
+                    Spacer(Modifier.height(13.dp))
+                    Primary(if (plan.due.isNotEmpty()) "回忆 ${plan.batch.size} 张" else "打开这张卡", {
+                        if (plan.due.isNotEmpty()) vm.openAtlas(round = true) else vm.openAtlas(code = card.code)
+                    })
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                        TextButton(onClick = { vm.openAtlas() }) { Text("学习地图") }
+                        TextButton(onClick = { vm.openAtlas(labs = true) }) { Text("图解实验") }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable fun Dashboard(vm:StudyModel){
     val wide=with(LocalDensity.current){LocalWindowInfo.current.containerSize.width.toDp()>=800.dp}
-    val small=compactStudyWidth()
     val d=LocalDate.ofEpochDay(vm.coach.day)
     val count=vm.stats
     LazyColumn(contentPadding=PaddingValues(start=20.dp,end=20.dp,top=5.dp,bottom=32.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -219,16 +266,15 @@ private val shortcuts=listOf("AI 带学","考点自测","错题本","模拟考�
         }
         if(wide)item {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(30.dp)){
-                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(14.dp)){WeeklyStrip(vm);TodayCard(vm);DailyTools(vm)}
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(14.dp)){DailyWorkspace(vm);DailyTools(vm);Subhead("本周记录");WeeklyStrip(vm)}
                 Column(Modifier.weight(1f)){ContinueStudy(vm)}
             }
         }else{
-            if(!small)item{WeeklyStrip(vm)}
-            item{TodayCard(vm)}
+            item{DailyWorkspace(vm)}
             item{DailyTools(vm)}
             item{HorizontalDivider(Modifier.padding(top=2.dp),color=Line)}
             item{ContinueStudy(vm)}
-            if(small)item{Column{Subhead("本周记录");WeeklyStrip(vm)}}
+            item{Column{Subhead("本周记录");WeeklyStrip(vm)}}
         }
         item{
             HorizontalDivider(color=Line)

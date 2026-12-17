@@ -166,8 +166,17 @@ fun App(vm:StudyModel){
     }
     Box(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
         if(vm.loading || (!vm.installed&&tab==Screen.Home)){
-            if(vm.loading && vm.percent==0)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(30.dp))}
-            else Welcome(vm)
+            when {
+                vm.loading && vm.percent==0 -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+                    CircularProgressIndicator(Modifier.size(30.dp))
+                }
+                !vm.loading && !vm.library.bundled && vm.loadError.isBlank() -> Box(
+                    Modifier.fillMaxSize().imePadding(), contentAlignment=Alignment.TopCenter
+                ){
+                    Box(Modifier.widthIn(max=796.dp).fillMaxSize()){AtlasScreen(vm,standalone=true)}
+                }
+                else -> Welcome(vm)
+            }
         }else{
             Row(Modifier.fillMaxSize().imePadding()){
               if(main&&expanded)AppNavigation(vm,tab,tabs,true)
@@ -201,6 +210,7 @@ fun App(vm:StudyModel){
                                     Screen.MistakeTopics->WeakTopics(vm)
                                     Screen.RetryAi->RetryAi(vm)
                                     Screen.Outline->OutlineView(vm)
+                                    Screen.Atlas->AtlasScreen(vm)
                                 }
                             }
                         }
@@ -252,7 +262,7 @@ fun App(vm:StudyModel){
     }
 }
 
-@Composable private fun BrandMark(){
+@Composable internal fun BrandMark(){
     Canvas(Modifier.size(30.dp)){
         val d=size.width/32f
         drawRoundRect(Brush.linearGradient(listOf(Color(0xff7774ff),Color(0xff414ffa))),
@@ -335,17 +345,12 @@ fun App(vm:StudyModel){
                 Hint("首次准备只需一次，完成后可离线学习。",Modifier.padding(vertical=10.dp))
                 Track(vm.percent/100f)
                 Hint("已完成 "+vm.percent+"%",Modifier.padding(top=7.dp))
-            }else if(vm.library.bundled){
+            }else{
                 Heading("学习库暂时无法打开")
                 Hint(vm.loadError,Modifier.padding(vertical=15.dp))
                 Primary("重新准备",vm::openLibrary)
-            }else{
-                Heading("此安装包仅用于更新")
-                Spacer(Modifier.height(12.dp))
-                Text("本机还没有学习资料。首次使用请安装个人内置版，启动后会自动准备资料。",fontSize=16.sp,lineHeight=26.sp)
-                Hint("已安装过内置版？请保留原应用与数据。",Modifier.padding(vertical=12.dp))
-                if(vm.loadError.isNotBlank())Hint(vm.loadError,color=Coral)
-                Primary("设置与更新",{vm.push(Screen.Settings)})
+                TextButton(onClick={vm.openAtlas()}){Text("先看离线图解")}
+                TextButton(onClick={vm.push(Screen.Settings)}){Text("设置与更新")}
             }
         }
     }

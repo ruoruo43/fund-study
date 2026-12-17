@@ -97,6 +97,12 @@ private fun titleOf(book:Book):String=when {
         key(vm.book,word){
             LazyColumn(contentPadding=PaddingValues(top=16.dp,bottom=28.dp)){
                 if(word.isEmpty())item{
+                    Column(Modifier.padding(horizontal=19.dp)){
+                        StudyLine("学习地图","按考纲看图、回忆和做实验",StudyIcons.layoutGrid){vm.openAtlas()}
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+                if(word.isEmpty())item{
                     LazyRow(Modifier.fillMaxWidth().selectableGroup(),state=shelf,
                         contentPadding=PaddingValues(horizontal=19.dp),horizontalArrangement=Arrangement.spacedBy(11.dp)){
                         item{BookCover("全部资料",data.topics.size,0,filter==null&&!marked){vm.book=""}}
@@ -419,6 +425,13 @@ private fun titleOf(book:Book):String=when {
             }
         }
         item{
+            if(vm.atlas.ready){
+                val plan=atlasRoute(vm.atlas,StudyAtlas.book(vm.course))
+                val count=plan.due.size
+                StudyLine("图解回忆",if(count>0)"待回忆 "+count+" 张 · 自评单独记录" else "暂无到期卡片 · 查看学习地图",
+                    StudyIcons.cards,Good,RightBg){vm.openAtlas(round=count>0)}
+                HorizontalDivider(color=Line)
+            }
             StudyLine("高频错误知识点","题库练习与 AI 模考 · 按知识点统计",StudyIcons.graph,Coral,Peach){vm.errorTopics()}
             HorizontalDivider(color=Line)
             Subhead("复习清单","错题分布"){summary=true}

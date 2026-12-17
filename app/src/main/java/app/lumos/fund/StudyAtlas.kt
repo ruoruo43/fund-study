@@ -146,3 +146,29 @@ internal object StudyAtlas {
         return AtlasBook(course, chapters, scenes, cards)
     }
 }
+
+/** Scoped practice can revisit already-rated cards, but it never pulls a card from another scope. */
+internal fun focusedRecall(
+    cards: List<AtlasCard>, marks: Map<String, AtlasMark>, day: Long
+): List<AtlasCard> = cards.distinctBy { it.code }.sortedWith(compareBy<AtlasCard> {
+    val mark = marks[it.code]
+    when {
+        mark?.due(day) == true -> 0
+        mark?.rated != true && mark?.pinned == true -> 1
+        mark?.rated != true -> 2
+        else -> 3
+    }
+}.thenBy { marks[it.code]?.dueDay ?: -1L }).take(5)
+
+internal data class AtlasMaterial(val topics: List<Topic>, val spots: List<Spot>, val exact: Boolean)
+
+internal fun resolveAtlasMaterial(
+    data: SubjectData, card: AtlasCard, related: () -> List<Spot>
+): AtlasMaterial {
+    if (data.course != card.goal.course) return AtlasMaterial(emptyList(), emptyList(), false)
+    val lessons = data.atlasMaterials.forGoal(card.goal)
+    val direct = data.byFocus[card.goal.label].orEmpty()
+    val spots = direct.ifEmpty(related).asSequence()
+        .filter { it.qid !in data.flags && data.byId[it.qid] == it }.distinctBy { it.qid }.take(10).toList()
+    return AtlasMaterial(lessons, spots, direct.isNotEmpty())
+}
