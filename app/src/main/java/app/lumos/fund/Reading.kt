@@ -13,6 +13,10 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.*
 
 import androidx.compose.ui.semantics.Role
@@ -52,30 +56,17 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
     val options = listOf(selected?.let(::titleOf) ?: "全部资料", "我的重点", "笔记")
     val current = when (vm.book) { "@pinned" -> 1; "@notes" -> 2; else -> 0 }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(if (compactStudyWidth()) 9.dp else 17.dp)) {
         options.forEachIndexed { i, label ->
             val active = i == current
-            Box(Modifier.heightIn(min = 50.dp).selectable(active, role = Role.Tab, onClick = {
+            val count = when (i) { 1 -> vm.pinnedTopics.size; 2 -> notes; else -> 0 }
+            StudyTab(if (count == 0) label else "$label $count", active, onClick = {
                 when (i) {
                     0 -> if (current == 0) showBooks = true else vm.book = ""
                     1 -> vm.book = if (active) "" else "@pinned"
                     2 -> vm.book = if (active) "" else "@notes"
                 }
-            }), contentAlignment = Alignment.Center) {
-                Row(Modifier.clip(CircleShape).background(if (active) Mist else Wash)
-                    .padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val color = if (active) Pine else Ink
-                    Text(label, fontSize = 15.sp, lineHeight = 21.sp, color = color,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                    if (i == 0 && current == 0) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(StudyIcons.chevronDown, "选择资料", Modifier.size(16.dp), tint = color)
-                    } else if (i > 0) {
-                        val count = if (i == 1) vm.pinnedTopics.size else notes
-                        if (count > 0) Text(" $count", color = color, fontSize = 14.sp)
-                    }
-                }
-            }
+            }, showMenu = i == 0 && active)
         }
     }
     if (showBooks) ReadingSheet("选择资料", { showBooks = false }) {
@@ -120,63 +111,129 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
                 noted && query.matches(notes[topic.id].orEmpty()))
         }
     }
-    val narrow=compactStudyWidth()
-    Column(Modifier.fillMaxSize()){
-        Column(Modifier.fillMaxWidth().padding(horizontal=19.dp)){
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Heading("知识点", if (narrow) 23 else 27) }
-                if (word.isBlank() || results != null) Hint("共 ${visible.size} 条", color = Muted)
-            }
-            Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
             SearchBox(word, "搜索考点、公式或口诀") { word = it }
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(5.dp))
             BookFilter(vm, data, noteCount)
         }
-        key(vm.book,word){
-            LazyColumn(contentPadding=PaddingValues(top=7.dp,bottom=28.dp)){
-                if (word.isBlank() && vm.book.isEmpty()) vm.lastLesson?.let { last ->
-                    item {
-                        Box(Modifier.padding(start = 19.dp, end = 19.dp, bottom = 14.dp)) {
-                            ResumeRow("继续阅读", last.title, last.pages) { vm.read(last) }
-                        }
+        key(vm.book, word) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 7.dp, bottom = 28.dp)) {
+                if (word.isBlank() && vm.book.isEmpty()) {
+                    item(key = "reading-summary") {
+                        ReadingResume(vm, data, vm.lastLesson)
                     }
                 }
                 if (request?.isFailure == true) item { SearchRetry { retry++ } }
-                else if(results==null&&word.isNotBlank())item{LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal=19.dp))}
-                else if(visible.isEmpty())item{
-                    if(noted&&word.isBlank())Placeholder("还没有知识点笔记", "阅读时点标题栏的铅笔即可记录。")
-                    else if(marked&&word.isBlank())Placeholder("还没有标记重点","阅读时点标题旁的书签，把不熟的考点收在这里。")
-                    else Placeholder("没有匹配的考点","可以缩短关键词，或切换到全部资料。")
+                else if (results == null && word.isNotBlank()) item {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 19.dp))
+                } else if (visible.isEmpty()) item {
+                    when {
+                        noted && word.isBlank() -> Placeholder("还没有知识点笔记", "阅读时点标题栏的铅笔即可记录。")
+                        marked && word.isBlank() -> Placeholder("还没有标记重点", "点知识点标题旁的书签，方便下次回看。")
+                        else -> Placeholder("没有匹配的考点", "可以缩短关键词，或切换到全部资料。")
+                    }
+                } else {
+                    item(key = "reading-title") {
+                        Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 7.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                Heading(when {
+                                    word.isNotBlank() -> "搜索结果"
+                                    marked -> "我的重点"
+                                    noted -> "知识点笔记"
+                                    else -> "知识点目录"
+                                }, 19)
+                            }
+                            Hint("共 ${visible.size} 条")
+                        }
+                    }
+                    itemsIndexed(visible, key = { _, item -> item.id }) { index, topic ->
+                        Box(Modifier.padding(horizontal = 16.dp)) {
+                            TopicItem(vm, topic, visible, word, index)
+                        }
+                    }
                 }
-                items(visible,key={it.id}){t->Box(Modifier.padding(horizontal=19.dp)){TopicItem(vm, t, visible, word)}}
             }
         }
     }
 }
-@Composable internal fun TopicItem(vm: StudyModel, t: Topic, visible: List<Topic>, word: String = "") {
-    val book = vm.subject?.bookById?.get(t.doc) ?: return
-    val label = when {
-        t.id in vm.pinnedTopics && t.id in vm.notes.entries -> "重点 · 笔记"
-        t.id in vm.pinnedTopics -> "重点"
-        t.id in vm.notes.entries -> "有笔记"
-        else -> ""
-    }
-    Column{
-        Row(Modifier.fillMaxWidth().clip(controlShape).clickable{vm.read(t, visible, word)}.padding(vertical=14.dp),
-            verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f).padding(end=12.dp)){
-                Text(t.title,color=Ink,fontSize=17.sp,lineHeight=27.sp,fontWeight=FontWeight.Medium,maxLines=3,overflow=TextOverflow.Ellipsis)
-                val detail = if (vm.book == "@notes") {
-                    val note = vm.notes.entries[t.id].orEmpty()
-                    remember(note, word) { SearchQuery(word).excerpt(note) }
-                } else t.section.ifBlank { titleOf(book) } + " · " + t.pages
-                Text(detail, Modifier.padding(top = 5.dp),
-                    fontSize=13.sp,lineHeight=19.sp,maxLines=2,overflow=TextOverflow.Ellipsis,color=Muted)
+
+@Composable
+private fun ReadingResume(vm: StudyModel, data: SubjectData, last: Topic?) {
+    val target = last ?: data.topics.firstOrNull() ?: return
+    val book = data.bookById[target.doc]?.let(::titleOf).orEmpty()
+    val tone = if (isNight) Color(0xff1b3553) else Color(0xffe2eefc)
+    val subtitle = if (last == null) "$book · ${target.pages}" else "继续阅读 · ${target.pages}"
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+        .clip(cardShape).background(Brush.horizontalGradient(listOf(tone, if (isNight) Color(0xff183542) else Color(0xffd7f3f2))))
+        .clickable(role = Role.Button) { vm.read(target) }.padding(start = 17.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(StudyIcons.book, null, Modifier.size(16.dp), tint = Pine)
+                Spacer(Modifier.width(6.dp))
+                Text(subtitle, color = Pine, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
             }
-            if(label.isNotEmpty())Hint(label,Modifier.padding(end=8.dp),Pine)
-            Icon(StudyIcons.chevronRight,null,Modifier.size(17.dp),tint=Muted)
+            Text(topicTitle(target.title).first, Modifier.padding(top = 6.dp).semantics { heading() },
+                fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold,
+                color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (last == null) "开始阅读" else book, color = Seaglass, fontSize = 14.sp, lineHeight = 20.sp)
+                Spacer(Modifier.width(6.dp))
+                Icon(StudyIcons.arrowRight, null, Modifier.size(16.dp), tint = Seaglass)
+            }
         }
-        HorizontalDivider(color=Line,thickness=.7.dp)
+        Image(painterResource(R.drawable.island_book), null, Modifier.width(if (compactStudyWidth()) 85.dp else 116.dp).aspectRatio(1.5f), contentScale = ContentScale.Fit)
+    }
+}
+
+internal fun topicTitle(title: String): Pair<String, String> {
+    val open = title.indexOfAny(charArrayOf('（', '('))
+    if (open !in 3 until title.lastIndex || title.lastOrNull() !in listOf('）', ')')) return title to ""
+    val close = if (title[open] == '（') '）' else ')'
+    if (title.last() != close || title.substring(open + 1, title.lastIndex).any { it in "（()）" }) return title to ""
+    val extra = title.substring(open + 1, title.lastIndex).trim()
+    return if (extra.length >= 6) title.substring(0, open).trim() to extra else title to ""
+}
+
+@Composable
+internal fun TopicItem(vm: StudyModel, t: Topic, visible: List<Topic>, word: String = "", index: Int = -1) {
+    val book = vm.subject?.bookById?.get(t.doc) ?: return
+    val (title, extra) = remember(t.title) { topicTitle(t.title) }
+    val note = vm.notes.entries[t.id]
+    val marked = t.id in vm.pinnedTopics
+    val shape = when {
+        index < 0 || visible.size == 1 -> cardShape
+        index == 0 -> RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+        index == visible.lastIndex -> RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+        else -> RectangleShape
+    }
+    Column(Modifier.fillMaxWidth().clip(shape).background(SurfaceBase)) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.read(t, visible, word) }
+            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(title, color = Ink, fontSize = 17.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (extra.isNotEmpty()) Text(extra, Modifier.padding(top = 3.dp), color = Muted,
+                    fontSize = 14.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (vm.book == "@notes" && note != null) {
+                    Text(remember(note, word) { SearchQuery(word).excerpt(note) }, Modifier.padding(top = 5.dp),
+                        color = Seaglass, fontSize = 14.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.section.ifBlank { titleOf(book) } + " · " + t.pages,
+                        modifier = Modifier.weight(1f, fill = false), fontSize = 12.sp, lineHeight = 18.sp,
+                        color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (marked) Icon(StudyIcons.bookmark, "重点", Modifier.padding(start = 10.dp).size(14.dp), tint = Amber)
+                    if (note != null) Icon(StudyIcons.notebookPen, "有笔记", Modifier.padding(start = 8.dp).size(14.dp), tint = Seaglass)
+                }
+            }
+            Icon(StudyIcons.chevronRight, null, Modifier.size(17.dp), tint = Muted)
+        }
+        if (index in 0 until visible.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp),
+            color = Line, thickness = .65.dp)
     }
 }
 
@@ -222,7 +279,7 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
             PageFinder(word, { word = it }, match, hits.size,
                 select = { match = it }, close = { searching = false; word = "" })
         }
-        Track((idx+1f)/list.size.coerceAtLeast(1),height=4)
+        Track((idx + 1f) / list.size.coerceAtLeast(1), Modifier.padding(horizontal = 18.dp, vertical = 4.dp), height = 4)
         key(t.id){
             val last=remember(t.id){vm.progress.readingPosition(t.id)}
             val state=rememberLazyListState((last ushr 32).toInt().coerceIn(0,item.visibleSections.size + 1),last.toInt().coerceIn(0,100000))
@@ -241,7 +298,7 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
                         vm.progress.keepReadingPosition(t.id, state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
                 }
             }
-            LazyColumn(state=state,modifier=Modifier.weight(1f),contentPadding=PaddingValues(19.dp,13.dp,19.dp,28.dp),
+            LazyColumn(state=state,modifier=Modifier.weight(1f),contentPadding=PaddingValues(20.dp,17.dp,20.dp,28.dp),
                 verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 item{
                     Column(Modifier.fillMaxWidth()) {
@@ -250,12 +307,9 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
                         if (context.isNotEmpty()) Hint(context, Modifier.padding(bottom = 7.dp), Pine)
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                             Column(Modifier.weight(1f).padding(end=7.dp)){
-                                val expanded=t.title.replace('（','(').replace('）',')')
-                                val base=expanded.substringBefore('(').trim()
-                                val extra=expanded.substringAfter('(',"").removeSuffix(")").trim()
-                                if(expanded.count{it=='('}==1&&expanded.endsWith(")")&&base.length>=3&&extra.length>=6){
-                                    Heading(base,24);Hint(extra,Modifier.padding(top=4.dp))
-                                }else Heading(t.title,23)
+                                val (base, extra) = remember(t.title) { topicTitle(t.title) }
+                                Heading(base, 24)
+                                if (extra.isNotEmpty()) Hint(extra, Modifier.padding(top = 5.dp))
                             }
                             val saved=t.id in vm.pinnedTopics
                             IconButton(onClick={vm.pinTopic(t.id)},modifier=Modifier.size(48.dp)){
@@ -278,22 +332,9 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
                 if(t.id in vm.notes.entries)item {MyNote(vm,t.id)}
             }
         }
-        HorizontalDivider(color=Line)
-        Row(Modifier.fillMaxWidth().background(Paper).padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { step(idx - 1) }, enabled = idx > 0, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(2.dp)) { Text("上一个", fontSize = 16.sp) }
-            TextButton(onClick = { directory = true }, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(2.dp)) {
-                Icon(StudyIcons.files, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("目录", fontSize = 16.sp)
-            }
-            Button(onClick = { step(idx + 1) }, modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
-                shape = controlShape, contentPadding = PaddingValues(4.dp)) {
-                Text(if (idx == list.lastIndex) "完成" else "下一个", fontSize = 16.sp)
-            }
-        }
+        LearningFooter(previous = "上一个", center = "目录", next = if (idx == list.lastIndex) "完成" else "下一个",
+            canGoBack = idx > 0, onPrevious = { step(idx - 1) }, onCenter = { directory = true },
+            onNext = { step(idx + 1) }, middleIcon = StudyIcons.files)
     }
     if(done)AlertDialog(onDismissRequest={done=false},title={Text("本组已看完")},
         text={Text("已保留最后阅读的位置。")},

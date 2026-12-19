@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -25,7 +28,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
     if(showNote)NoteEditor(vm,q.qid){showNote=false}
     Column(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-            Text("单选题",modifier=Modifier.background(Mist,RoundedCornerShape(7.dp)).padding(horizontal=10.dp,vertical=5.dp),
+            Text("单选题",modifier=Modifier.background(Mist, RoundedCornerShape(7.dp)).padding(horizontal=10.dp,vertical=5.dp),
                 fontSize=13.sp,lineHeight=19.sp,fontWeight=FontWeight.SemiBold,color=Pine)
             Spacer(Modifier.weight(1f))
             TextButton(onClick={showNote=true},contentPadding=PaddingValues(horizontal=1.dp)){
@@ -35,60 +38,75 @@ import androidx.compose.foundation.text.selection.SelectionContainer
         }
         Spacer(Modifier.height(7.dp))
         vm.subject?.flags?.get(q.qid)?.let{Hint(it,Modifier.padding(bottom=10.dp),Amber)}
-        SelectionContainer{
-            Text(q.stem,lineHeight=readingLine(vm.readingSize+1),fontSize=(vm.readingSize+1).sp,
-                color=Ink,fontWeight=FontWeight.SemiBold)
+        SelectionContainer {
+            PracticeText(q.stem, vm.readingSize + 1, stem = true)
         }
         q.stemImages.forEachIndexed{i,img->Spacer(Modifier.height(13.dp));StudyImage(vm,img,i)}
-        Spacer(Modifier.height(11.dp))
-        q.options.forEachIndexed{i,value->
-            val key=('A'+i).toString()
-            val active=key==answer
-            val correct=shown&&key==q.answer
-            val selected=active||correct
-            val tint=when{correct->Good;shown&&active->Coral;active->Pine;else->Muted}
-            val surface=when{correct->RightBg;shown&&active->Peach;active->Mist;else->Wash}
-            Spacer(Modifier.height(11.dp))
-            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clip(RoundedCornerShape(17.dp)).background(surface)
-                .then(if(selected)Modifier.border(1.4.dp,tint,RoundedCornerShape(17.dp)) else Modifier)
-                .clickable(enabled=!shown){pick(key)}.padding(start=14.dp,end=16.dp,top=13.dp,bottom=13.dp),
-                verticalAlignment=Alignment.CenterVertically){
-                Box(Modifier.size(32.dp).background(if(selected)tint else SurfaceBase,CircleShape)
-                    .border(1.dp,if(selected)Color.Transparent else Line,CircleShape),contentAlignment=Alignment.Center){
-                    Text(key,fontSize=16.sp,lineHeight=22.sp,color=if(selected)OnPine else Ink,fontWeight=FontWeight.SemiBold)
+        Spacer(Modifier.height(7.dp))
+        q.options.forEachIndexed { index, text ->
+            val letter = ('A' + index).toString()
+            val active = answer == letter
+            val correct = shown && letter == q.answer
+            val selected = active || correct
+            val tint = when {
+                correct -> Good
+                shown && active -> Coral
+                else -> Pine
+            }
+            val surface = when {
+                correct -> RightBg
+                shown && active -> Peach
+                else -> Paper
+            }
+            val outline = if (selected) tint else Line
+            val transition by androidx.compose.animation.animateColorAsState(surface, label = "option")
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(controlShape).background(transition)
+                .border(if (selected) 1.5.dp else .8.dp, outline, controlShape)
+                .semantics {
+                    stateDescription = when {
+                        correct && active -> "已选，正确"
+                        correct -> "正确选项"
+                        active -> "已选，答错"
+                        else -> "未选"
+                    }
+                }
+                .clickable(enabled = !shown, role = Role.Button) { pick(letter) }
+                .padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).background(if (selected) tint else Mist, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Text(letter, fontSize = 17.sp, lineHeight = 22.sp, color = if (selected) OnPine else Pine,
+                        fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(13.dp))
-                Text(value,Modifier.weight(1f),fontSize=vm.readingSize.sp,lineHeight=readingLine(vm.readingSize, compact = true),color=if(selected)tint else Ink)
-                if(correct)Icon(StudyIcons.check,"正确选项",tint=Good,modifier=Modifier.padding(start=7.dp).size(20.dp))
-                else if(active&&shown)Icon(StudyIcons.close,"错选",tint=Coral,modifier=Modifier.padding(start=7.dp).size(20.dp))
+                Text(text, Modifier.weight(1f), fontSize = vm.readingSize.sp, lineHeight = readingLine(vm.readingSize, compact = true),
+                    color = if (selected) tint else Ink)
+                if (correct || active) Icon(if (correct) StudyIcons.check else StudyIcons.close,
+                    if (correct) "正确选项" else "错选", tint = tint, modifier = Modifier.padding(start = 7.dp).size(20.dp))
             }
         }
     }
 }
 
-@Composable private fun AnswerStatus(s:Session,explaining:Boolean,toggle:()->Unit){
-    val q=s.question
-    val correct=s.choice==q.answer
-    val missed=s.choice!=null&&!correct
-    val tone=if(missed)Coral else if(correct)Good else Pine
-    Row(Modifier.fillMaxWidth().padding(start=17.dp,end=17.dp,top=12.dp,bottom=2.dp)
-        .clip(controlShape).background(if(missed)Peach else if(correct)RightBg else Mist)
-        .clickable(onClick=toggle).heightIn(min=60.dp).padding(start=13.dp,end=12.dp,top=10.dp,bottom=10.dp),
-        verticalAlignment=Alignment.CenterVertically){
-        Column(Modifier.weight(1f).padding(end=9.dp)){
-            Row(verticalAlignment=Alignment.CenterVertically){
-                Icon(if(missed)StudyIcons.wrong else StudyIcons.circleCheck,null,Modifier.size(18.dp),tint=tone)
-                Spacer(Modifier.width(7.dp))
-                Text(if(correct)"回答正确 · ${q.answer}" else "正确答案 ${q.answer}",color=Ink,
-                    fontSize=16.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f,fill=false))
-            }
-            if(missed)Text("你选了 "+s.choice,Modifier.padding(start=25.dp,top=2.dp),fontSize=14.sp,color=Coral,lineHeight=19.sp)
-            if(s.spot.previous.isNotBlank())Hint("历史作答 "+s.spot.previous,Modifier.padding(start=25.dp,top=3.dp))
+@Composable
+private fun AnswerStatus(s: Session, explaining: Boolean, toggle: () -> Unit) {
+    val correct = s.choice == s.question.answer
+    val missed = s.choice != null && !correct
+    val tone = when { missed -> Coral; correct -> Good; else -> Pine }
+    val shade = when { missed -> Peach; correct -> RightBg; else -> Mist }
+    val icon = when { missed -> StudyIcons.wrong; correct -> StudyIcons.circleCheck; else -> StudyIcons.lightbulb }
+    Row(Modifier.fillMaxWidth().padding(start = 17.dp, end = 17.dp, top = 13.dp, bottom = 2.dp)
+        .clip(controlShape).background(shade).clickable(role = Role.Button, onClick = toggle)
+        .heightIn(min = 60.dp).padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(24.dp), tint = tone)
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(if (correct) "回答正确 · ${s.question.answer}" else "正确答案 ${s.question.answer}",
+                color = Ink, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+            if (missed) Text("你选了 " + s.choice, fontSize = 14.sp, color = Coral, lineHeight = 20.sp)
+            if (s.spot.previous.isNotBlank()) Hint("历史作答 " + s.spot.previous, Modifier.padding(top = 3.dp))
         }
-        Row(verticalAlignment=Alignment.CenterVertically){
-            Text(if(explaining)"回看题干" else "查看解析",fontSize=14.sp,color=tone,fontWeight=FontWeight.SemiBold)
-            Icon(StudyIcons.chevronRight,null,Modifier.size(16.dp),tint=tone)
-        }
+        Text(if (explaining) "回看题干" else "查看解析", fontSize = 14.sp, color = tone, fontWeight = FontWeight.SemiBold)
+        Icon(StudyIcons.chevronRight, null, Modifier.padding(start = 3.dp).size(16.dp), tint = tone)
     }
 }
 
@@ -106,7 +124,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
         if(q.topic.isNotBlank())Hint(q.topic.replace(">"," › "),Modifier.padding(bottom=12.dp))
         else vm.subject?.byId?.get(q.qid)?.hint?.takeIf{it.isNotBlank()}?.let{Hint("建议核对 · "+it,Modifier.padding(bottom=10.dp))}
         if(q.note.isNotBlank())SelectionContainer{
-            Text(q.note,lineHeight=readingLine(vm.readingSize),fontSize=vm.readingSize.sp,color=Ink)
+            PracticeText(q.note, vm.readingSize, stem = false)
         }
         if(q.note.isBlank()&&q.noteImages.isEmpty()){
             val note=supplement(q)
@@ -148,13 +166,14 @@ import androidx.compose.foundation.text.selection.SelectionContainer
     val explanationState=key(q.source,q.number,s.pos,s.revealed){rememberLazyListState()}
     LaunchedEffect(s.revealed,q.qid){if(!s.revealed)bodyState.scrollToItem(0)}
     Column {
-        Top(s.title,vm::back,"第 "+(s.pos+1)+" / "+s.slots.size+" 题"){
+        val shortTitle = s.title.removePrefix("【新版母题】").trimStart().ifBlank { s.title }
+        Top(shortTitle, vm::back, "第 ${s.pos + 1} / ${s.slots.size} 题") {
             TypeControl {fontPanel=true}
             if(rec?.star==true)IconButton(onClick=vm::star){Icon(StudyIcons.bookmark,"取消收藏",tint=Pine,modifier=Modifier.background(Mist,CircleShape).padding(7.dp).size(22.dp))}
             else Tool(StudyIcons.bookmark,"收藏",Ink,vm::star)
             Tool(StudyIcons.layoutGrid,"答题卡"){grid=true}
         }
-        Track((s.pos+1f)/s.slots.size,height=4,base=Line)
+        QuestionProgress(s, vm.subject?.keys.orEmpty())
         if(s.revealed)AnswerStatus(s,explaining){explaining=!explaining}
         val answerView=s.revealed&&explaining
         val state=if(answerView)explanationState else bodyState
@@ -175,20 +194,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
             else item(key="problem"){QuestionCard(vm,q,s.choice,s.revealed,vm::answer)}
             if(q.qid in vm.notes.entries)item(key="note"){MyNote(vm,q.qid)}
         }
-        HorizontalDivider(color=Line)
-        Row(Modifier.background(Paper).fillMaxWidth().padding(start=9.dp,end=12.dp,top=11.dp,bottom=11.dp),
-            horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
-            TextButton(onClick={vm.move(s.pos-1)},enabled=s.pos>0,modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp)){
-                Text("上一题",fontSize=15.sp)
-            }
-            TextButton(onClick=vm::toggleAnswer,modifier=Modifier.weight(1f),contentPadding=PaddingValues(1.dp)){
-                Text(if(s.revealed)"重做" else "看答案",color=Ink,fontSize=15.sp)
-            }
-            Button(onClick={if(s.pos<s.slots.lastIndex)vm.move(s.pos+1) else end=true},shape=controlShape,
-                contentPadding=PaddingValues(horizontal=5.dp,vertical=10.dp),modifier=Modifier.weight(1.38f).heightIn(min=50.dp)){
-                Text(if(s.pos<s.slots.lastIndex)"下一题" else "完成",fontWeight=FontWeight.SemiBold,fontSize=16.sp)
-            }
-        }
+        LearningFooter(previous = "上一题", center = if (s.revealed) "重做" else "看答案",
+            next = if (s.pos == s.slots.lastIndex) "完成" else "下一题", canGoBack = s.pos > 0,
+            onPrevious = { vm.move(s.pos - 1) }, onCenter = vm::toggleAnswer,
+            onNext = { if (s.pos == s.slots.lastIndex) end = true else vm.move(s.pos + 1) })
     }
     if (grid || end) {
         val keys = vm.subject?.keys ?: return

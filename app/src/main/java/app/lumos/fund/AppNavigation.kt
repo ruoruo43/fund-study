@@ -41,7 +41,8 @@ fun App(vm:StudyModel){
             if(vm.alert==message)vm.alert=null
         }
     }
-    Box(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
+    val pageColor = if (tab == Screen.Question || tab == Screen.Lesson) SurfaceBase else Paper
+    Box(Modifier.fillMaxSize().background(pageColor).safeDrawingPadding()){
         if(vm.loading || (!vm.installed&&tab==Screen.Bank)){
             if(vm.loading && vm.percent==0)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(30.dp))}
             else Welcome(vm)
@@ -99,35 +100,55 @@ fun App(vm:StudyModel){
             main && !expanded -> 76.dp
             else -> 10.dp
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom, start = 18.dp, end = 18.dp)) { event ->
+            Surface(
+                modifier = Modifier.widthIn(max = 420.dp).wrapContentWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = if (isNight) Color(0xffdceaff) else Color(0xff17304d),
+                contentColor = if (isNight) Color(0xff102846) else Color.White,
+                shadowElevation = 3.dp
+            ) {
+                Text(event.visuals.message, Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                    fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }
 
 @Composable fun compactStudyWidth()=with(LocalDensity.current){LocalWindowInfo.current.containerSize.width.toDp()<355.dp||fontScale>1.18f}
 
-@Composable private fun AppNavigation(vm:StudyModel,tab:Screen,tabs:List<Screen>,rail:Boolean){
-    val labels=listOf("题库","知识点")
-    val icons=listOf(StudyIcons.quiz,StudyIcons.book)
-    if(rail){
-        NavigationRail(containerColor=Paper,windowInsets=neutralInsets){
-            Spacer(Modifier.height(12.dp))
-            tabs.forEachIndexed{i,t->
-                NavigationRailItem(selected=tab==t,onClick={vm.selectTab(t)},
-                    icon={Icon(icons[i],null)},label={Text(labels[i],fontSize=13.sp)})
+@Composable
+private fun AppNavigation(vm: StudyModel, tab: Screen, tabs: List<Screen>, rail: Boolean) {
+    val labels = listOf("题库", "知识点")
+    val icons = listOf(StudyIcons.quiz, StudyIcons.book)
+    if (rail) {
+        NavigationRail(containerColor = SurfaceBase, windowInsets = neutralInsets) {
+            Spacer(Modifier.height(14.dp))
+            tabs.forEachIndexed { index, screen ->
+                NavigationRailItem(
+                    selected = tab == screen, onClick = { vm.selectTab(screen) },
+                    icon = { Icon(icons[index], null) },
+                    label = { Text(labels[index], fontSize = 13.sp) }
+                )
             }
         }
-        VerticalDivider(color=Line)
-    }else{
-        HorizontalDivider(color=Line,thickness=.8.dp)
-        Row(Modifier.fillMaxWidth().background(Paper).selectableGroup().heightIn(min=64.dp)){
-            tabs.forEachIndexed{i,t->
-                val on=tab==t
-                val color=if(on)Pine else Muted
-                Column(Modifier.weight(1f).selectable(on,role=Role.Tab,onClick={vm.selectTab(t)})
-                    .padding(top=8.dp,bottom=6.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                    Icon(icons[i],null,tint=color,modifier=Modifier.size(24.dp))
-                    Spacer(Modifier.height(4.dp))
-                    Text(labels[i],fontSize=12.sp,lineHeight=18.sp,color=color,fontWeight=if(on)FontWeight.Bold else FontWeight.Normal)
+        VerticalDivider(color = Line)
+    } else {
+        HorizontalDivider(color = Line, thickness = .65.dp)
+        Row(Modifier.fillMaxWidth().background(SurfaceBase).selectableGroup().heightIn(min = 64.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEachIndexed { index, screen ->
+                val on = screen == tab
+                val tint by androidx.compose.animation.animateColorAsState(if (on) Pine else Muted, label = "tab")
+                Box(Modifier.weight(1f).selectable(on, role = Role.Tab, onClick = { vm.selectTab(screen) })
+                    .heightIn(min = 60.dp), contentAlignment = Alignment.Center) {
+                    Row(Modifier.clip(CircleShape).background(if (on) Mist else Color.Transparent)
+                        .padding(horizontal = 21.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icons[index], null, tint = tint, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(9.dp))
+                        Text(labels[index], fontSize = 16.sp, lineHeight = 22.sp, color = tint,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                    }
                 }
             }
         }
@@ -137,7 +158,7 @@ fun App(vm:StudyModel){
 @Composable private fun BrandMark(){
     Canvas(Modifier.size(30.dp)){
         val d=size.width/32f
-        drawRoundRect(Brush.linearGradient(listOf(Color(0xff7774ff),Color(0xff414ffa))),
+        drawRoundRect(Brush.linearGradient(listOf(Color(0xff548dff),Color(0xff384dd2))),
             cornerRadius=androidx.compose.ui.geometry.CornerRadius(d*9))
         val left=Path().apply{moveTo(5*d,9*d);quadraticTo(11*d,9*d,15*d,13*d);lineTo(15*d,25*d);quadraticTo(11*d,21*d,5*d,21*d);close()}
         val right=Path().apply{moveTo(17*d,13*d);quadraticTo(22*d,9*d,27*d,9*d);lineTo(27*d,21*d);quadraticTo(22*d,21*d,17*d,25*d);close()}
@@ -149,20 +170,26 @@ fun App(vm:StudyModel){
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun SubjectBar(vm:StudyModel){
     var open by remember{mutableStateOf(false)}
-    Row(Modifier.fillMaxWidth().padding(start=19.dp,end=8.dp,top=3.dp,bottom=4.dp).heightIn(min=53.dp),
-        verticalAlignment=Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp).heightIn(min = 60.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         BrandMark()
         Spacer(Modifier.width(8.dp))
-        Text("知屿",fontSize=21.sp,lineHeight=27.sp,fontWeight=FontWeight.Bold,color=Ink)
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.width(1.dp).height(18.dp).background(Line))
-        Row(Modifier.weight(1f).heightIn(min=48.dp).clickable{open=true}.padding(start=12.dp),
-            verticalAlignment=Alignment.CenterVertically){
-            Text(Course.label(vm.course),color=Ink,fontWeight=FontWeight.Medium,fontSize=15.sp,maxLines=1)
-            Spacer(Modifier.width(3.dp));Icon(StudyIcons.chevronDown,null,Modifier.size(16.dp),tint=Muted)
+        Text("知屿", fontSize = 23.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Spacer(Modifier.width(13.dp))
+        Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "切换科目") {
+            open = true
+        }, contentAlignment = Alignment.CenterStart) {
+            Row(Modifier.clip(CircleShape).background(SurfaceBase)
+                .border(.7.dp, Line, CircleShape).padding(start = 11.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(Course.label(vm.course), color = Ink, fontWeight = FontWeight.Medium, fontSize = 14.sp,
+                    maxLines = 1, lineHeight = 19.sp, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(4.dp))
+                Icon(StudyIcons.chevronDown, null, Modifier.size(14.dp), tint = Muted)
+            }
         }
-        Tool(StudyIcons.search,"搜题和考点"){vm.push(Screen.Finder)}
-        Tool(StudyIcons.settings,"设置"){vm.push(Screen.Settings)}
+        Tool(StudyIcons.search, "搜题和考点") { vm.push(Screen.Finder) }
+        Tool(StudyIcons.settings, "设置") { vm.push(Screen.Settings) }
     }
     if(open)ModalBottomSheet(onDismissRequest={open=false},containerColor=SurfaceBase,
         sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
@@ -192,8 +219,8 @@ fun App(vm:StudyModel){
         Row(verticalAlignment=Alignment.CenterVertically){
             BrandMark();Spacer(Modifier.width(10.dp));Heading("知屿",24)
         }
-        Spacer(Modifier.height(30.dp))
-        Image(painterResource(R.drawable.planner),null,Modifier.size(156.dp),contentScale=ContentScale.Fit)
+        Spacer(Modifier.height(24.dp))
+        Image(painterResource(R.drawable.island_book), null, Modifier.size(178.dp), contentScale = ContentScale.Fit)
         Column(Modifier.widthIn(max=500.dp).padding(vertical=28.dp)){
             if(vm.loading){
                 Heading("正在准备学习库",23)

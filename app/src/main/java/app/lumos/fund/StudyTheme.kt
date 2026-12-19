@@ -9,7 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
-val Deep=Color(0xff3235a5)
+val Deep=Color(0xff254db6)
 val Sun=Color(0xffffca60)
 private val LocalNight=staticCompositionLocalOf{false}
 val isNight:Boolean @Composable get()=LocalNight.current
@@ -32,8 +32,10 @@ val Sky:Color @Composable get()=if(isNight)Color(0xff172f51) else Color(0xffe9f3
 val Ocean:Color @Composable get()=if(isNight)Color(0xff8bcbff) else Color(0xff1766b9)
 val cream:Color @Composable get()=if(isNight)Color(0xff463321) else Color(0xfffff3dd)
 val lilac:Color @Composable get()=if(isNight)Color(0xff34254b) else Color(0xfff3edff)
-val cardShape=RoundedCornerShape(19.dp)
-val controlShape=RoundedCornerShape(14.dp)
+val cardShape = RoundedCornerShape(20.dp)
+val controlShape = RoundedCornerShape(14.dp)
+val Seaglass: Color @Composable get() = if (isNight) Color(0xff72ddd2) else Color(0xff00746e)
+val Lagoon: Color @Composable get() = if (isNight) Color(0xff143b42) else Color(0xffddf6f1)
 val neutralInsets=WindowInsets(0,0,0,0)
 private val studyType=Typography(
     headlineLarge=TextStyle(fontSize=29.sp,lineHeight=38.sp,fontWeight=FontWeight.Bold,letterSpacing=(-.35).sp),
@@ -45,15 +47,15 @@ private val studyType=Typography(
     labelLarge=TextStyle(fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.Medium)
 )
 private fun palette(dark:Boolean):ColorScheme {
-    val paper=if(dark)Color(0xff101220) else Color.White
-    val panel=if(dark)Color(0xff1b1e31) else Color.White
-    val wash=if(dark)Color(0xff23273d) else Color(0xfff5f6fb)
-    val ink=if(dark)Color(0xfff5f6ff) else Color(0xff1b2038)
-    val muted=if(dark)Color(0xffb6bdd5) else Color(0xff606980)
-    val border=if(dark)Color(0xff343954) else Color(0xffe6e9f2)
-    val accent=if(dark)Color(0xffb4b8ff) else Color(0xff4551dc)
-    val soft=if(dark)Color(0xff2c305b) else Color(0xffeeefff)
-    val onAccent=if(dark)Color(0xff171949) else Color.White
+    val paper=if(dark)Color(0xff0c1627) else Color(0xfff3f7fc)
+    val panel=if(dark)Color(0xff15243b) else Color.White
+    val wash=if(dark)Color(0xff1d304b) else Color(0xffedf3fa)
+    val ink=if(dark)Color(0xffedf4ff) else Color(0xff102846)
+    val muted=if(dark)Color(0xffafc2de) else Color(0xff52667e)
+    val border=if(dark)Color(0xff2b415d) else Color(0xffdeE7f2)
+    val accent=if(dark)Color(0xff99beff) else Color(0xff3159ce)
+    val soft=if(dark)Color(0xff203e6b) else Color(0xffe5efff)
+    val onAccent=if(dark)Color(0xff092350) else Color.White
     val base=if(dark)darkColorScheme() else lightColorScheme()
     return base.copy(primary=accent,onPrimary=onAccent,primaryContainer=soft,onPrimaryContainer=accent,
         secondary=accent,onSecondary=onAccent,secondaryContainer=soft,onSecondaryContainer=accent,

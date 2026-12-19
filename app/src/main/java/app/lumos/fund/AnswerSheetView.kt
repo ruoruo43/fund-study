@@ -30,8 +30,24 @@ internal fun RoundSummary(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("已答 ${sheet.answered} / ${sheet.codes.size} 题", fontSize = 17.sp)
-                Track(sheet.answered.toFloat() / sheet.codes.size, Modifier.padding(vertical = 12.dp))
-                Text("答对 ${sheet.correct} 题 · 答错 ${sheet.missed.size} 题")
+                Row(Modifier.fillMaxWidth().padding(vertical = 13.dp)
+                    .clip(RoundedCornerShape(5.dp)).height(7.dp).background(Line),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val portions = listOf(sheet.correct to Good, sheet.missed.size to Coral,
+                        sheet.viewed to Pine, sheet.unseen to Line)
+                    portions.forEach { (amount, tint) ->
+                        if (amount > 0) Spacer(Modifier.weight(amount.toFloat()).fillMaxHeight().background(tint))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("答对 ${sheet.correct} 题" to Good, "答错 ${sheet.missed.size} 题" to Coral)
+                        .forEachIndexed { index, (caption, tint) ->
+                            Box(Modifier.weight(1f).clip(controlShape).background(if (index == 0) RightBg else Peach)
+                                .padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
+                                Text(caption, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                }
                 if (sheet.viewed > 0) Hint("另有 ${sheet.viewed} 题只看过答案，未计入作答。", Modifier.padding(top = 8.dp))
                 sheet.firstUnanswered?.let { index ->
                     TextButton(onClick = { fillGap(index) }) { Text("补练未答题") }
@@ -40,7 +56,7 @@ internal fun RoundSummary(
             }
         },
         confirmButton = {
-            TextButton(onClick = returnToList) { Text(if (nested) "返回原题" else "返回目录") }
+            Button(onClick = returnToList, shape = controlShape) { Text(if (nested) "返回原题" else "返回目录") }
         },
         dismissButton = {
             if (sheet.missed.isNotEmpty()) TextButton(onClick = practice) { Text("重练错题") }
@@ -63,7 +79,8 @@ internal fun RoundSummary(
                 Tool(StudyIcons.close,"关闭",Muted,dismiss)
             }
             Spacer(Modifier.height(9.dp))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(Modifier.fillMaxWidth().background(Paper, controlShape).padding(horizontal = 6.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("答对" to Good,"答错" to Coral,"已看" to Pine,"未答" to Muted).forEachIndexed{i,(title,color)->
                     Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
                         Text(counts[i].toString(),fontWeight=FontWeight.Bold,fontSize=22.sp,color=color)

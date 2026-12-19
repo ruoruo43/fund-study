@@ -1,6 +1,5 @@
 package app.lumos.fund
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
@@ -8,7 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,7 +77,7 @@ fun FinderScreen(vm: StudyModel) {
             val topics = results.lessons
             val matches = results.notes
             val query = remember(word) { SearchQuery(word) }
-            LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 when (tab) {
                     0 -> {
                         if (questions.isNotEmpty()) item {
@@ -113,8 +111,8 @@ fun FinderScreen(vm: StudyModel) {
 
 @Composable
 fun TrainingRow(title: String, meta: String, action: () -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth().clip(controlShape).clickable(onClick = action).padding(vertical = 13.dp),
+    StudyPanel(action = action) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 13.dp)) {
                 Text(title, fontSize = 16.sp, color = Ink, lineHeight = 25.sp, fontWeight = FontWeight.Medium,
@@ -124,6 +122,5 @@ fun TrainingRow(title: String, meta: String, action: () -> Unit) {
             }
             Icon(StudyIcons.chevronRight, null, Modifier.size(17.dp), tint = Muted)
         }
-        HorizontalDivider(color = Line, thickness = .7.dp)
     }
 }

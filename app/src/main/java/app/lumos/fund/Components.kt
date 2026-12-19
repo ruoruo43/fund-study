@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,10 +43,21 @@ import androidx.compose.ui.text.style.TextAlign
         if(fraction>0f)Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f,1f)).clip(CircleShape).background(tint))
     }
 }
-@Composable fun WhiteCard(modifier:Modifier=Modifier,action:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit){
-    Column(modifier.fillMaxWidth().clip(cardShape).background(SurfaceBase).border(1.dp,Line,cardShape)
-        .then(if(action==null)Modifier else Modifier.clickable(onClick=action)).padding(18.dp),content=content)
+@Composable
+internal fun StudyPanel(
+    modifier: Modifier = Modifier, action: (() -> Unit)? = null, shade: Color = SurfaceBase,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val click = if (action != null) Modifier.clickable(role = Role.Button, onClick = action) else Modifier
+    Column(modifier.fillMaxWidth().clip(cardShape).background(shade)
+        .border(.65.dp, Line.copy(alpha = if (isNight) .92f else .68f), cardShape).then(click), content = content)
 }
+
+@Composable
+fun WhiteCard(modifier: Modifier = Modifier, action: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    StudyPanel(modifier, action) { Column(Modifier.fillMaxWidth().padding(18.dp), content = content) }
+}
+
 @Composable fun Heading(label:String,sz:Int=21){
     Text(label,Modifier.semantics{heading()},color=Ink,fontSize=sz.sp,fontWeight=FontWeight.Bold,
         style=LocalTextStyle.current.copy(lineBreak=LineBreak.Heading),lineHeight=(sz+9).sp)
@@ -96,37 +108,79 @@ import androidx.compose.ui.text.style.TextAlign
         Icon(StudyIcons.chevronRight,null,Modifier.padding(start=4.dp).size(17.dp),tint=Muted)
     }
 }
-@Composable fun Group(content:@Composable ColumnScope.()->Unit) {
-    Column(Modifier.fillMaxWidth().clip(cardShape).background(SurfaceBase).border(1.dp,Line,cardShape),content=content)
-}
-@Composable fun SearchBox(value:String,label:String,change:(String)->Unit){
+@Composable
+fun Group(content: @Composable ColumnScope.() -> Unit) = StudyPanel(content = content)
+
+@Composable
+fun SearchBox(value: String, label: String, change: (String) -> Unit) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    androidx.compose.foundation.text.BasicTextField(value=value,onValueChange={change(it.take(120))},singleLine=true,
-        modifier=Modifier.fillMaxWidth(),textStyle=LocalTextStyle.current.copy(color=Ink,fontSize=16.sp,lineHeight=22.sp),
-        cursorBrush=SolidColor(Pine),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
-            imeAction=androidx.compose.ui.text.input.ImeAction.Search),
+    var focused by remember { mutableStateOf(false) }
+    val border by androidx.compose.animation.animateColorAsState(if (focused) Pine else Line, label = "focus")
+    androidx.compose.foundation.text.BasicTextField(
+        value = value, onValueChange = { change(it.take(120)) }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = label },
+        textStyle = LocalTextStyle.current.copy(color = Ink, fontSize = 16.sp, lineHeight = 22.sp),
+        cursorBrush = SolidColor(Pine), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            imeAction = androidx.compose.ui.text.input.ImeAction.Search
+        ),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
-        decorationBox={inner->
-            Row(Modifier.fillMaxWidth().clip(controlShape).background(Wash).heightIn(min=49.dp)
-                .padding(start=14.dp,end=5.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(StudyIcons.search,null,tint=Muted,modifier=Modifier.size(19.dp));Spacer(Modifier.width(9.dp))
-                Box(Modifier.weight(1f).padding(vertical=10.dp),contentAlignment=Alignment.CenterStart){
-                    if(value.isEmpty())Text(label,fontSize=14.sp,lineHeight=21.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+        decorationBox = { inner ->
+            Row(Modifier.fillMaxWidth().clip(controlShape).background(SurfaceBase)
+                .border(if (focused) 1.4.dp else .9.dp, border, controlShape).heightIn(min = 48.dp)
+                .padding(start = 14.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(StudyIcons.search, null, tint = if (focused) Pine else Muted, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(label, fontSize = 14.sp, lineHeight = 21.sp, color = Muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
-                if(value.isNotEmpty())Tool(StudyIcons.close,"清空搜索",Muted){change("")}
-            }
-        })
-}
-@Composable fun ChipRail(options:List<String>,chosen:Int,onPick:(Int)->Unit){
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        options.forEachIndexed{n,label->
-            val on=n==chosen
-            Box(Modifier.heightIn(min=48.dp).selectable(on,role=Role.Tab,onClick={onPick(n)}),contentAlignment=Alignment.Center){
-                Text(label,modifier=Modifier.clip(CircleShape).background(if(on)Mist else Wash).padding(horizontal=15.dp,vertical=8.dp),
-                    fontSize=14.sp,lineHeight=21.sp,color=if(on)Pine else Ink,fontWeight=if(on)FontWeight.SemiBold else FontWeight.Normal)
+                if (value.isNotEmpty()) Tool(StudyIcons.close, "清空搜索", Muted) { change("") }
             }
         }
+    )
+}
+
+/** A compact text tab with a visible underline, also recognizable without color. */
+@Composable
+internal fun StudyTab(label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
+                      showMenu: Boolean = false) {
+    val tint = if (active) Pine else Muted
+    val width by androidx.compose.animation.core.animateDpAsState(if (active) 20.dp else 0.dp, label = "selection")
+    Box(modifier.heightIn(min = 48.dp).clip(controlShape)
+        .selectable(active, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
+        Row(Modifier.padding(horizontal = 5.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 15.sp, lineHeight = 22.sp, color = tint,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+            if (showMenu) {
+                Spacer(Modifier.width(4.dp))
+                Icon(StudyIcons.chevronDown, "选择资料", Modifier.size(15.dp), tint = tint)
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+            .width(width).height(3.dp).background(Pine, CircleShape))
+    }
+}
+
+@Composable
+fun ChipRail(options: List<String>, chosen: Int, onPick: (Int) -> Unit) {
+    if (chosen < 0) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEachIndexed { i, label ->
+                Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onPick(i) },
+                    contentAlignment = Alignment.Center) {
+                    Text(label, Modifier.background(Mist, CircleShape).padding(horizontal = 13.dp, vertical = 8.dp),
+                        fontSize = 14.sp, lineHeight = 21.sp, color = Pine)
+                }
+            }
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(if (compactStudyWidth()) 9.dp else 15.dp)) {
+        options.forEachIndexed { i, label -> StudyTab(label, i == chosen, { onPick(i) }) }
     }
 }
 @Composable fun Placeholder(title:String,extra:String=""){
@@ -135,4 +189,4 @@ import androidx.compose.ui.text.style.TextAlign
         if(extra.isNotBlank())Hint(extra,Modifier.padding(top=8.dp))
     }
 }
-val feedPadding=PaddingValues(start=19.dp,end=19.dp,top=8.dp,bottom=30.dp)
+val feedPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp)

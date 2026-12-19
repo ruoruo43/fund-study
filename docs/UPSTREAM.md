@@ -23,3 +23,15 @@
 
 - 文字使用 [Compose AnnotatedString 与 SpanStyle](https://developer.android.com/develop/ui/compose/text/style-text) 排版。参考 [AnnotatedText 的前景色、背景色映射](https://github.com/Aghajari/AnnotatedText/blob/main/SpannedToAnnotatedString/src/main/java/com/aghajari/compose/text/SpanMapper.kt) 和[样式范围合并](https://github.com/Aghajari/AnnotatedText/blob/main/SpannedToAnnotatedString/src/main/java/com/aghajari/compose/text/ToAnnotatedString.kt)，将其范围处理方式用于本项目的颜色标注，另见 [Apache 2.0 许可](https://github.com/Aghajari/AnnotatedText/blob/main/LICENSE)。
 - 阅读位置和视觉标记分离的组织参考 [Readium HighlightsManager](https://github.com/readium/kotlin-toolkit/blob/develop/demos/navigator/src/main/java/org/readium/demo/navigator/decorations/HighlightsManager.kt) 和 [Compose Rich Editor 关于高亮的说明](https://github.com/MohamedRejeb/Compose-Rich-Editor/blob/main/docs/highlights.md)。本机页图的色彩检测、字宽拟合、表格单元格定位和深色配色在本应用中实现，无需额外网络、编辑器或 WebView。
+
+## 1.6.0 的界面与插画
+
+界面沿用 Jetpack Compose、Material 3、原图标和学习字体。日间海岛、夜景灯塔和书页小岛是本项目使用 OpenAI ImageGen 生成的原创插画。插画不含学习资料，以本地资源随程序提供，无需联网下载。
+
+| 资源 | 用途 | 像素尺寸 |
+| --- | --- | --- |
+| island_day.jpg | 浅色模式的每日一练 | 1440 × 576 |
+| island_night.jpg | 深色模式的每日一练 | 1440 × 576 |
+| island_book.png | 续读、设置与首次启动 | 540 × 360 |
+
+界面中的日期、科目、标题、进度和操作按钮由原生控件呈现，均未写入插画。题干、选项、解析和讲义使用独立的文字与表格布局。

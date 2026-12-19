@@ -63,9 +63,22 @@ fun NoteEditor(vm: StudyModel, id: String, close: () -> Unit) {
     IconButton({show=true}){Icon(StudyIcons.pencilLine,"笔记",tint=if(id in vm.notes.entries)Pine else Ink,modifier=Modifier.size(21.dp))}
     if(show)NoteEditor(vm,id){show=false}
 }
-@Composable fun MyNote(vm:StudyModel,id:String){
-    vm.notes.entries[id]?.let { note->
-        WhiteCard { Text("我的笔记",fontWeight=FontWeight.SemiBold,color=Amber)
-            Spacer(Modifier.height(7.dp));SelectionContainer{Text(note,fontSize=vm.readingSize.sp,lineHeight=readingLine(vm.readingSize))} }
+@Composable
+fun MyNote(vm: StudyModel, id: String) {
+    val note = vm.notes.entries[id] ?: return
+    var editing by rememberSaveable(id) { mutableStateOf(false) }
+    StudyPanel(shade = cream) {
+        Column(Modifier.fillMaxWidth().padding(start = 15.dp, end = 10.dp, bottom = 13.dp, top = 4.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Icon(StudyIcons.notebookPen, null, Modifier.size(18.dp), tint = Amber)
+                Spacer(Modifier.width(7.dp))
+                Text("我的笔记", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Amber)
+                Tool(StudyIcons.pencilLine, "修改笔记", Amber) { editing = true }
+            }
+            SelectionContainer {
+                Text(note, Modifier.padding(end = 5.dp), fontSize = vm.readingSize.sp, lineHeight = readingLine(vm.readingSize))
+            }
+        }
     }
+    if (editing) NoteEditor(vm, id) { editing = false }
 }

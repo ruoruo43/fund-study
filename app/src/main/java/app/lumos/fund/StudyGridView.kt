@@ -70,9 +70,9 @@ internal fun LazyListScope.readingBlocks(lesson: Lesson, font: Int, query: Searc
 @Composable
 private fun ReadingRows(rows: List<List<LabeledCell>>, font: Int) {
     SelectionContainer {
-        Column(Modifier.fillMaxWidth()) {
-            rows.forEach { row ->
-                HorizontalDivider(color = Line)
+        Column(Modifier.fillMaxWidth().clip(controlShape).border(.7.dp, Line, controlShape)) {
+            rows.forEachIndexed { rowIndex, row ->
+                if (rowIndex > 0) HorizontalDivider(color = Line, thickness = 1.dp)
                 row.forEachIndexed { index, field ->
                     val body = field.body
                     val group = body.bottom - body.top > 1
@@ -84,7 +84,7 @@ private fun ReadingRows(rows: List<List<LabeledCell>>, font: Int) {
                         else -> if (group) Mist else Paper
                     }
                     Column(Modifier.fillMaxWidth().background(tint)
-                        .padding(horizontal = if (group) 12.dp else 2.dp, vertical = 8.dp)) {
+                        .padding(horizontal = 13.dp, vertical = 8.dp)) {
                         field.label?.let { label ->
                             ReadingText(label.value, label.ink, (font - 3).coerceAtLeast(14),
                                 base = Muted, strong = false, inGrid = true)
@@ -93,9 +93,7 @@ private fun ReadingRows(rows: List<List<LabeledCell>>, font: Int) {
                             base = if (group) Pine else Ink, strong = key, inGrid = !key)
                     }
                 }
-                Spacer(Modifier.height(6.dp))
             }
-            HorizontalDivider(color = Line)
         }
     }
 }

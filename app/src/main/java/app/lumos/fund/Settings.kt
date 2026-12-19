@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,28 +33,39 @@ import androidx.compose.ui.semantics.semantics
     Column{
         Top("设置",vm::back)
         LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(14.dp)){
-            item{
-                Row(Modifier.fillMaxWidth().clip(cardShape).background(Mist).padding(18.dp),verticalAlignment=Alignment.CenterVertically){
-                    Column(Modifier.weight(1f)){
-                        Heading("知屿 · 基金从业",20)
-                        Hint("Android 版 "+BuildConfig.VERSION_NAME,Modifier.padding(top=4.dp),Pine)
-                        vm.subject?.let { Hint("${Course.label(it.course)} · ${it.all.size} 题 · ${it.topics.size} 条知识点", Modifier.padding(top=10.dp)) }
+            item {
+                StudyPanel {
+                    Row(Modifier.fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(Mist, if (isNight) Lagoon else Sky)))
+                        .padding(start = 17.dp, end = 10.dp, top = 15.dp, bottom = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Heading("知屿 · 基金从业", 20)
+                            Hint("Android 版 " + BuildConfig.VERSION_NAME, Modifier.padding(top = 4.dp), Pine)
+                            vm.subject?.let {
+                                Hint("${Course.label(it.course)} · ${it.all.size} 题 · ${it.topics.size} 条知识点",
+                                    Modifier.padding(top = 7.dp))
+                            }
+                        }
+                        Image(painterResource(R.drawable.island_book), null, Modifier.width(90.dp).height(72.dp),
+                            contentScale = ContentScale.Fit)
                     }
-                    Icon(StudyIcons.graduationCap,null,Modifier.size(41.dp),tint=Pine)
+                    Box(Modifier.padding(horizontal = 14.dp)) {
+                        StudyLine("应用更新", "检查新版本或验证本地安装包", StudyIcons.arrowUpRight) {
+                            vm.push(Screen.Update)
+                        }
+                    }
                 }
             }
-            item{
-                Column{
-                    StudyLine("应用更新","检查新版本或验证本地安装包",StudyIcons.arrowUpRight){vm.push(Screen.Update)}
-                }
-            }
-            item{WhiteCard{DisplayControls(vm)}}
-            item{FontControls(vm)}
-            item{
-                Column{
-                    StudyLine("数据与隐私","本机资料和应用权限",StudyIcons.fileText,Ocean,Sky){privacy=true}
-                    HorizontalDivider(color=Line)
-                    StudyLine("使用的开源组件","AndroidX、Lucide 与字体许可",StudyIcons.libraryBig){legal=true}
+            item { WhiteCard { DisplayControls(vm) } }
+            item { FontControls(vm) }
+            item {
+                StudyPanel {
+                    Column(Modifier.padding(horizontal = 15.dp)) {
+                        StudyLine("数据与隐私", "本机资料和应用权限", StudyIcons.fileText, Seaglass, Lagoon) { privacy = true }
+                        HorizontalDivider(color = Line, thickness = .7.dp)
+                        StudyLine("使用的开源组件", "AndroidX、Lucide 与字体许可", StudyIcons.libraryBig) { legal = true }
+                    }
                 }
             }
         }
@@ -172,10 +185,11 @@ private fun OptionRow(labels: List<String>, active: Int, onSelect: (Int) -> Unit
         labels.forEachIndexed { index, label ->
             val selected = index == active
             Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-                .background(if (selected) Pine else Color.Transparent)
+                .background(if (selected) SurfaceBase else Color.Transparent)
+                .then(if (selected) Modifier.border(1.dp, Pine, RoundedCornerShape(10.dp)) else Modifier)
                 .selectable(selected, role = Role.RadioButton, onClick = { onSelect(index) })
                 .padding(3.dp), contentAlignment = Alignment.Center) {
-                Text(label, fontSize = 14.sp, color = if (selected) OnPine else Ink)
+                Text(label, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) Pine else Muted)
             }
         }
     }
@@ -189,9 +203,9 @@ private fun OptionRow(labels: List<String>, active: Int, onSelect: (Int) -> Unit
         Text("正文字号", style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
         IconButton(onClick = { vm.setReading(vm.readingSize - 1) }, enabled = vm.readingSize > 15) {
-            Text("−", fontSize = 22.sp, modifier = Modifier.semantics { contentDescription = "减小字号" })
+            Text("−", fontSize = 23.sp, modifier = Modifier.semantics { contentDescription = "减小字号" })
         }
-        Text(vm.readingSize.toString(), color = Pine, fontWeight = FontWeight.Bold)
+        Text(vm.readingSize.toString(), color = Pine, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         IconButton(onClick = { vm.setReading(vm.readingSize + 1) }, enabled = vm.readingSize < 26) {
             Icon(Icons.Default.Add, "增大字号")
         }
@@ -200,7 +214,11 @@ private fun OptionRow(labels: List<String>, active: Int, onSelect: (Int) -> Unit
     Spacer(Modifier.height(8.dp))
     OptionRow(listOf("紧凑", "舒适", "宽松"), vm.spacing, vm::changeSpacing)
     Spacer(Modifier.height(16.dp))
-    ReadingText("阅读预览\n试题、解析和知识点共用此排版。", InkStyle(), vm.readingSize)
+    Column(Modifier.fillMaxWidth().background(Paper, controlShape).padding(14.dp)) {
+        Hint("阅读预览", color = Pine)
+        Spacer(Modifier.height(5.dp))
+        ReadingText("试题、解析和知识点共用此排版。", InkStyle(), vm.readingSize)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

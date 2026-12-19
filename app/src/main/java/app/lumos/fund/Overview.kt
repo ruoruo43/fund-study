@@ -13,18 +13,22 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.Role
 
 
 @Composable
 fun ResumeRow(label: String, title: String, detail: String, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(controlShape).background(Mist).clickable(onClick = click)
-        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 10.dp)) {
-            Text("$label · $detail", fontSize = 13.sp, lineHeight = 20.sp, color = Pine)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = click)
+        .padding(horizontal = 15.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).background(Mist, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(StudyIcons.bookOpenCheck, null, Modifier.size(22.dp), tint = Pine)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text("$label · $detail", fontSize = 13.sp, lineHeight = 19.sp, color = Pine, fontWeight = FontWeight.SemiBold)
             Text(title, Modifier.padding(top = 3.dp), fontSize = 16.sp, lineHeight = 24.sp,
                 fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Icon(StudyIcons.arrowRight, null, Modifier.size(20.dp), tint = Pine)
+        Icon(StudyIcons.chevronRight, null, Modifier.size(19.dp), tint = Pine)
     }
 }
 
@@ -50,15 +54,17 @@ fun ResumeRow(label: String, title: String, detail: String, click: () -> Unit) {
             ChipRail(listOf("全部","未练","进行中","已练完"),filter){filter=it}
         }
         key(word,filter){
-            LazyColumn(contentPadding=feedPadding){
+            LazyColumn(contentPadding = feedPadding, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 if(papers.isEmpty())item{Placeholder("暂时没有匹配的分组","试试换个关键词或进度条件。")}
                 itemsIndexed(papers,key={_,p->p.id}){_,p->
                     val completed=counts.getOrDefault(p.id, 0)
-                    Row(Modifier.fillMaxWidth().clip(controlShape)
-                        .clickable{if(p.id in vm.lastPositions)chosen=p else vm.practicePaper(p)}
-                        .padding(vertical=16.dp),verticalAlignment=Alignment.CenterVertically){
+                    Row(Modifier.fillMaxWidth().clip(cardShape).background(SurfaceBase)
+                        .border(.65.dp, Line, cardShape)
+                        .clickable(role = Role.Button) { if (p.id in vm.lastPositions) chosen = p else vm.practicePaper(p) }
+                        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end=18.dp)){
-                            Text(p.title,fontSize=17.sp,lineHeight=26.sp,fontWeight=FontWeight.SemiBold,color=Ink)
+                            val title = if (cat == "经典母题") p.title.removePrefix("【新版母题】").trimStart() else p.title
+                            Text(title,fontSize=17.sp,lineHeight=26.sp,fontWeight=FontWeight.SemiBold,color=Ink)
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment=Alignment.CenterVertically){
                                 Hint(if(completed>0)"已练 $completed / "+p.count+" 题" else "共 "+p.count+" 题",Modifier.weight(1f))
@@ -69,7 +75,6 @@ fun ResumeRow(label: String, title: String, detail: String, click: () -> Unit) {
                         if(completed==p.count)Icon(StudyIcons.circleCheck,"已练完",tint=Good,modifier=Modifier.size(22.dp))
                         else Icon(StudyIcons.chevronRight,null,Modifier.size(18.dp),tint=Muted)
                     }
-                    HorizontalDivider(color=Line)
                 }
             }
         }
