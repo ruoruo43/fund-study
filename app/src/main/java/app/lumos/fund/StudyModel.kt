@@ -27,11 +27,17 @@ class StudyModel(app:Application):AndroidViewModel(app) {
     val records:Map<String,Record> get()=logMap.toMap()
     var lastPositions by mutableStateOf<Map<String,Int>>(emptyMap());private set
     var themeMode by mutableIntStateOf(progress.preference("theme").coerceIn(0,2));private set
-    var readingSize by mutableIntStateOf(progress.preference("scale",17).coerceIn(15,23));private set
+    var readingSize by mutableIntStateOf(progress.preference("scale",18).coerceIn(15,26));private set
+    var spacing by mutableIntStateOf(progress.preference("lineSpacing", 1).coerceIn(0, 2))
+        private set
+    fun changeSpacing(value: Int) {
+        spacing = value.coerceIn(0, 2)
+        progress.preferenceSet("lineSpacing", spacing)
+    }
     private var preload: Job?=null
     private val trail=java.util.ArrayDeque<Session>()
     fun setTheme(mode:Int){themeMode=mode;progress.preferenceSet("theme",mode)}
-    fun setReading(value:Int){readingSize=value.coerceIn(15,23);progress.preferenceSet("scale",readingSize)}
+    fun setReading(value:Int){readingSize=value.coerceIn(15,26);progress.preferenceSet("scale",readingSize)}
     fun lastPos(id:String)=lastPositions[id]?:1
     fun releaseImages(){preload?.cancel();viewModelScope.launch(Dispatchers.IO){library.trim()}}
     var category by mutableStateOf(Course.categories.first())

@@ -18,6 +18,9 @@ import android.content.Intent
 import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
@@ -154,30 +157,56 @@ import androidx.compose.ui.semantics.semantics
     }
 }
 
-@Composable fun DisplayControls(vm:StudyModel){
-    Text("外观",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Wash).padding(4.dp)) {
-        listOf("跟随系统","浅色","深色").forEachIndexed { i,label->
-            val selected=vm.themeMode==i
-            Box(Modifier.weight(1f).heightIn(min=48.dp).clip(RoundedCornerShape(12.dp))
-                .background(if(selected)Pine else Color.Transparent).clickable{vm.setTheme(i)}.padding(4.dp),
-                contentAlignment=Alignment.Center){
-                Text(label,fontSize=14.sp,color=if(selected)OnPine else Ink)
+@Composable
+private fun OptionRow(labels: List<String>, active: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(controlShape).background(Wash).padding(4.dp).selectableGroup()) {
+        labels.forEachIndexed { index, label ->
+            val selected = index == active
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                .background(if (selected) Pine else Color.Transparent)
+                .selectable(selected, role = Role.RadioButton, onClick = { onSelect(index) })
+                .padding(3.dp), contentAlignment = Alignment.Center) {
+                Text(label, fontSize = 14.sp, color = if (selected) OnPine else Ink)
             }
         }
     }
-    Spacer(Modifier.height(15.dp))
-    Row(verticalAlignment=Alignment.CenterVertically){
-        Text("正文字号",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f),fontWeight=FontWeight.Bold)
-        IconButton(onClick={vm.setReading(vm.readingSize-1)},enabled=vm.readingSize>15){Text("−",fontSize=22.sp)}
-        Text(vm.readingSize.toString(),color=Pine,fontWeight=FontWeight.Bold)
-        IconButton(onClick={vm.setReading(vm.readingSize+1)},enabled=vm.readingSize<23){Icon(Icons.Default.Add,"增大字号")}
-    }
-    Text("适用于试题、讲义文字和解析。",color=Muted,fontSize=vm.readingSize.sp,lineHeight=(vm.readingSize+9).sp)
-    Hint("讲义保留重点色。浅色与深色会使用不同的标注颜色。",Modifier.padding(top=10.dp))
 }
-@Composable fun ReadingOptions(vm:StudyModel,close:()->Unit){
-    AlertDialog(onDismissRequest=close,text={Column(Modifier.verticalScroll(rememberScrollState())){DisplayControls(vm)}},
-        confirmButton={TextButton(onClick=close){Text("完成")}},dismissButton={TextButton(onClick={vm.setReading(17);vm.setTheme(0)}){Text("恢复默认")}})
+
+@Composable fun DisplayControls(vm: StudyModel) {
+    Text("外观", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(8.dp))
+    OptionRow(listOf("跟随系统", "浅色", "深色"), vm.themeMode, vm::setTheme)
+    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("正文字号", style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+        IconButton(onClick = { vm.setReading(vm.readingSize - 1) }, enabled = vm.readingSize > 15) {
+            Text("−", fontSize = 22.sp, modifier = Modifier.semantics { contentDescription = "减小字号" })
+        }
+        Text(vm.readingSize.toString(), color = Pine, fontWeight = FontWeight.Bold)
+        IconButton(onClick = { vm.setReading(vm.readingSize + 1) }, enabled = vm.readingSize < 26) {
+            Icon(Icons.Default.Add, "增大字号")
+        }
+    }
+    Text("行距", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(8.dp))
+    OptionRow(listOf("紧凑", "舒适", "宽松"), vm.spacing, vm::changeSpacing)
+    Spacer(Modifier.height(16.dp))
+    ReadingText("阅读预览\n试题、解析和知识点共用此排版。", InkStyle(), vm.readingSize)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun ReadingOptions(vm: StudyModel, close: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = SurfaceBase,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 22.dp, end = 22.dp, bottom = 18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Heading("阅读设置", 21) }
+                TextButton(onClick = { vm.setReading(18); vm.changeSpacing(1); vm.setTheme(0) }) { Text("恢复默认") }
+                TextButton(onClick = close) { Text("完成") }
+            }
+            Spacer(Modifier.height(12.dp))
+            DisplayControls(vm)
+        }
+    }
 }

@@ -117,7 +117,7 @@ class MainActivity:ComponentActivity(){
             val pack=vm.fonts.pack
             val style=remember(pack){studyType.withStudyFont(pack)}
             MaterialTheme(colorScheme=scheme,typography=style) {
-                CompositionLocalProvider(LocalNight provides dark,LocalContentColor provides scheme.onBackground,LocalPack provides pack){App(vm)}
+                CompositionLocalProvider(LocalSpacing provides model.spacing,LocalNight provides dark,LocalContentColor provides scheme.onBackground,LocalPack provides pack){App(vm)}
             }
         }
     }
@@ -152,7 +152,12 @@ fun App(vm:StudyModel){
               Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment=Alignment.CenterHorizontally){
                 if(main)Box(Modifier.widthIn(max=1000.dp).fillMaxWidth()){SubjectBar(vm)}
                 Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max=if(main)1000.dp else 796.dp).fillMaxSize()){
+                    val pageWidth = when {
+                        main -> 1000.dp
+                        tab == Screen.Lesson || tab == Screen.Question -> 680.dp
+                        else -> 796.dp
+                    }
+                    Box(Modifier.widthIn(max = pageWidth).fillMaxSize()) {
                         val page: @Composable () -> Unit = {
                             when (tab) {
                                 Screen.Bank -> Bank(vm)

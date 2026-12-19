@@ -57,4 +57,27 @@ class PersonalReadingTest{
         val grid=StudyGrid(listOf(.34f,.33f,.33f),2,cells).portrait()
         assertTrue(grid.cells.all{it.value.startsWith("值")||it.ink==ink})
     }
+    @Test fun portraitRowsKeepEveryValueInkAndMergedLabelOnce() {
+        val style = InkStyle(listOf(InkSpan(0, 1, RED_INK, true)))
+        val header = (0..2).map { GridCell(it, 0, it+1, 1, "列$it") }
+        val body = listOf(GridCell(0, 1, 1, 3, "分组"), GridCell(1, 1, 2, 2, "甲", style),
+            GridCell(2, 1, 3, 2, "文字一"), GridCell(1, 2, 2, 3, "乙"), GridCell(2, 2, 3, 3, "文字二"))
+        val grid = StudyGrid(listOf(.2f, .3f, .5f), 3, header + body)
+        val rows = grid.labeledRows()!!
+        assertEquals(body, rows.flatten().map { it.body })
+        assertEquals(style, rows[0][1].body.ink)
+        assertEquals("列1", rows[1].first().label?.value)
+        assertNull(grid.copy(cells = grid.cells.dropLast(1)).labeledRows())
+        assertNull(grid.copy(cells = grid.cells.drop(2)).labeledRows())
+        assertNull(grid.copy(cells = header + body.map { if (it.value == "乙") it.copy(right = 3) else it }).labeledRows())
+    }
+
+    @Test fun emptyTopLeftCellNeverBecomesAnInventedHeading() {
+        val grid = StudyGrid(listOf(.2f, .3f, .5f), 2, listOf(
+            GridCell(1,0,2,1,"甲"), GridCell(2,0,3,1,"乙"), GridCell(0,1,1,2,"类型"),
+            GridCell(1,1,2,2,"A"), GridCell(2,1,3,2,"B")))
+        val row = grid.labeledRows()!!.single()
+        assertNull(row.first().label)
+        assertEquals("乙", row.last().label?.value)
+    }
 }

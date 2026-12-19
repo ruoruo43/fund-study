@@ -108,7 +108,7 @@ import kotlinx.coroutines.*
 @Composable fun MyNote(vm:StudyModel,id:String){
     vm.notes.entries[id]?.let { note->
         WhiteCard { Text("我的笔记",fontWeight=FontWeight.SemiBold,color=Amber)
-            Spacer(Modifier.height(7.dp));SelectionContainer{Text(note,fontSize=16.sp,lineHeight=25.sp)} }
+            Spacer(Modifier.height(7.dp));SelectionContainer{Text(note,fontSize=vm.readingSize.sp,lineHeight=readingLine(vm.readingSize))} }
     }
 }
 @Composable fun QuestionCard(vm:StudyModel,q:Question,answer:String?,shown:Boolean,pick:(String)->Unit){
@@ -127,7 +127,7 @@ import kotlinx.coroutines.*
         Spacer(Modifier.height(7.dp))
         vm.subject?.flags?.get(q.qid)?.let{Hint(it,Modifier.padding(bottom=10.dp),Amber)}
         SelectionContainer{
-            Text(q.stem,lineHeight=(vm.readingSize+14).sp,fontSize=(vm.readingSize+2).sp,
+            Text(q.stem,lineHeight=readingLine(vm.readingSize+1),fontSize=(vm.readingSize+1).sp,
                 color=Ink,fontWeight=FontWeight.SemiBold)
         }
         q.stemImages.forEachIndexed{i,img->Spacer(Modifier.height(13.dp));StudyImage(vm,img,i)}
@@ -149,7 +149,7 @@ import kotlinx.coroutines.*
                     Text(key,fontSize=16.sp,lineHeight=22.sp,color=if(selected)OnPine else Ink,fontWeight=FontWeight.SemiBold)
                 }
                 Spacer(Modifier.width(13.dp))
-                Text(value,Modifier.weight(1f),fontSize=vm.readingSize.sp,lineHeight=(vm.readingSize+9).sp,color=if(selected)tint else Ink)
+                Text(value,Modifier.weight(1f),fontSize=vm.readingSize.sp,lineHeight=readingLine(vm.readingSize, compact = true),color=if(selected)tint else Ink)
                 if(correct)Icon(StudyIcons.check,"正确选项",tint=Good,modifier=Modifier.padding(start=7.dp).size(20.dp))
                 else if(active&&shown)Icon(StudyIcons.close,"错选",tint=Coral,modifier=Modifier.padding(start=7.dp).size(20.dp))
             }
@@ -197,14 +197,14 @@ import kotlinx.coroutines.*
         if(q.topic.isNotBlank())Hint(q.topic.replace(">"," › "),Modifier.padding(bottom=12.dp))
         else vm.subject?.byId?.get(q.qid)?.hint?.takeIf{it.isNotBlank()}?.let{Hint("建议核对 · "+it,Modifier.padding(bottom=10.dp))}
         if(q.note.isNotBlank())SelectionContainer{
-            Text(q.note,lineHeight=(vm.readingSize+12).sp,fontSize=vm.readingSize.sp,color=Ink)
+            Text(q.note,lineHeight=readingLine(vm.readingSize),fontSize=vm.readingSize.sp,color=Ink)
         }
         if(q.note.isBlank()&&q.noteImages.isEmpty()){
             val note=supplement(q)
             if(note==null)Hint("原题未提供解析，可点「对照讲义」查找相关考点。")
             else{
                 Text(note.title,color=Pine,fontWeight=FontWeight.Bold,fontSize=16.sp)
-                Text(note.body,Modifier.padding(top=8.dp),fontSize=vm.readingSize.sp,lineHeight=(vm.readingSize+11).sp)
+                Text(note.body,Modifier.padding(top=8.dp),fontSize=vm.readingSize.sp,lineHeight=readingLine(vm.readingSize))
                 SourceLink("核对依据",note.link)
             }
         }

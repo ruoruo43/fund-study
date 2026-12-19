@@ -30,25 +30,69 @@ private fun titleOf(book:Book):String=when {
     else->book.title
 }
 
-@Composable private fun BookCover(title:String,count:Int,index:Int,selected:Boolean,onClick:()->Unit){
-    val colors=listOf(Pine,Plum,Ocean,Good,Amber,Coral)
-    val bases=listOf(Mist,lilac,Sky,RightBg,cream,Peach)
-    val icons=listOf(StudyIcons.libraryBig,StudyIcons.lightbulb,StudyIcons.cards,StudyIcons.notebookPen,StudyIcons.target,StudyIcons.bookOpenCheck)
-    val tint=if(selected)Color.White else colors[index%colors.size]
-    val background=if(selected)Brush.linearGradient(listOf(Color(0xff6572fd),Color(0xff4548da)))
-        else Brush.linearGradient(listOf(bases[index%bases.size],bases[index%bases.size]))
-    val cover=RoundedCornerShape(5.dp,13.dp,13.dp,5.dp)
-    Box(Modifier.width(102.dp).heightIn(min=110.dp).clip(cover).background(background)
-        .selectable(selected,role=Role.Tab,onClick=onClick)){
-        Box(Modifier.matchParentSize().padding(start=6.dp)){
-            Box(Modifier.width(1.dp).fillMaxHeight().background(tint.copy(alpha=.17f)))
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReadingSheet(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest = close, containerColor = SurfaceBase,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.78f).padding(horizontal = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Heading(title, 21) }
+                Tool(StudyIcons.close, "关闭", click = close)
+            }
+            body()
         }
-        Column(Modifier.padding(start=14.dp,top=13.dp,end=7.dp,bottom=13.dp)){
-            Icon(icons[index%icons.size],null,Modifier.size(22.dp),tint=tint)
-            Spacer(Modifier.height(16.dp))
-            Text(title,color=tint,fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text("$count 条",fontSize=12.sp,lineHeight=17.sp,color=tint)
+    }
+}
+
+@Composable
+private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
+    var showBooks by remember { mutableStateOf(false) }
+    val selected = data.books.firstOrNull { it.id == vm.book }
+    val options = listOf(selected?.let(::titleOf) ?: "全部资料", "我的重点", "笔记")
+    val current = when (vm.book) { "@pinned" -> 1; "@notes" -> 2; else -> 0 }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        options.forEachIndexed { i, label ->
+            val active = i == current
+            Box(Modifier.heightIn(min = 50.dp).selectable(active, role = Role.Tab, onClick = {
+                when (i) {
+                    0 -> if (current == 0) showBooks = true else vm.book = ""
+                    1 -> vm.book = if (active) "" else "@pinned"
+                    2 -> vm.book = if (active) "" else "@notes"
+                }
+            }), contentAlignment = Alignment.Center) {
+                Row(Modifier.clip(CircleShape).background(if (active) Mist else Wash)
+                    .padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val color = if (active) Pine else Ink
+                    Text(label, fontSize = 15.sp, lineHeight = 21.sp, color = color,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    if (i == 0 && current == 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(StudyIcons.chevronDown, "选择资料", Modifier.size(16.dp), tint = color)
+                    } else if (i > 0) {
+                        val count = if (i == 1) vm.pinnedTopics.size else notes
+                        if (count > 0) Text(" $count", color = color, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+    if (showBooks) ReadingSheet("选择资料", { showBooks = false }) {
+        LazyColumn {
+            items(listOf(Book("", "全部资料", data.topics.size)) + data.books, key = { it.id }) { book ->
+                val on = book.id == vm.book
+                Row(Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton, onClick = {
+                    vm.book = book.id
+                    showBooks = false
+                }).padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(book.title, Modifier.weight(1f).padding(end = 12.dp), color = if (on) Pine else Ink,
+                        fontSize = 17.sp, lineHeight = 26.sp)
+                    Hint("${book.count} 条")
+                    if (on) Icon(StudyIcons.check, "已选", Modifier.padding(start = 8.dp).size(18.dp), tint = Pine)
+                }
+                HorizontalDivider(color = Line)
+            }
         }
     }
 }
@@ -73,20 +117,19 @@ private fun titleOf(book:Book):String=when {
         }
     }
     val narrow=compactStudyWidth()
-    val filter=data.books.firstOrNull{it.id==vm.book}
-    val shelf=rememberLazyListState()
-    val scope=rememberCoroutineScope()
     Column(Modifier.fillMaxSize()){
         Column(Modifier.fillMaxWidth().padding(horizontal=19.dp)){
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Heading("知识点", if (narrow) 23 else 27) }
-                Hint("${data.books.size} 本资料 · ${data.topics.size} 条", color = Pine)
+                if (word.isBlank() || results != null) Hint("共 ${visible.size} 条", color = Muted)
             }
             Spacer(Modifier.height(10.dp))
-            SearchBox(word,if(narrow)"搜索讲义与口诀" else "在讲义里搜考点、公式和口诀"){word=it}
+            SearchBox(word, "搜索考点、公式或口诀") { word = it }
+            Spacer(Modifier.height(7.dp))
+            BookFilter(vm, data, noteCount)
         }
         key(vm.book,word){
-            LazyColumn(contentPadding=PaddingValues(top=16.dp,bottom=28.dp)){
+            LazyColumn(contentPadding=PaddingValues(top=7.dp,bottom=28.dp)){
                 if (word.isBlank() && vm.book.isEmpty()) vm.lastLesson?.let { last ->
                     item {
                         Box(Modifier.padding(start = 19.dp, end = 19.dp, bottom = 14.dp)) {
@@ -94,34 +137,9 @@ private fun titleOf(book:Book):String=when {
                         }
                     }
                 }
-                if(word.isBlank())item{
-                    LazyRow(Modifier.fillMaxWidth().selectableGroup(),state=shelf,
-                        contentPadding=PaddingValues(horizontal=19.dp),horizontalArrangement=Arrangement.spacedBy(11.dp)){
-                        item{BookCover("全部资料",data.topics.size,0,vm.book.isEmpty()){vm.book=""}}
-                        item{BookCover("我的重点",bookmarks.size,3,marked){vm.book=if(marked)"" else "@pinned"}}
-                        if (noteCount > 0 || noted) item {
-                            BookCover("我的笔记", noteCount, 4, noted) { vm.book = if (noted) "" else "@notes" }
-                        }
-                        itemsIndexed(data.books,key={_,book->book.id}){i,book->
-                            BookCover(titleOf(book),book.count,i+1,filter==book){
-                                vm.book=if(book==filter)"" else book.id
-                                scope.launch { shelf.animateScrollToItem(i + if (noteCount > 0) 2 else 1) }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-                item{
-                    Row(Modifier.fillMaxWidth().padding(horizontal=20.dp).heightIn(min=46.dp),verticalAlignment=Alignment.CenterVertically){
-                        Text(if(marked)"我的重点" else if(noted)"我的笔记" else filter?.title?:if(word.isBlank())"全部考点" else "搜索结果",Modifier.weight(1f),
-                            color=Ink,fontSize=17.sp,lineHeight=25.sp,fontWeight=FontWeight.Bold)
-                        if(filter!=null||marked||noted)TextButton(onClick={vm.book="";scope.launch{shelf.scrollToItem(0)}},contentPadding=PaddingValues(2.dp)){Text("全部资料",fontSize=14.sp)}
-                        else if (word.isNotBlank() && results != null) Hint("${visible.size} 条")
-                    }
-                }
                 if(results==null&&word.isNotBlank())item{LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal=19.dp))}
                 else if(visible.isEmpty())item{
-                    if(noted&&word.isBlank())Placeholder("还没有知识点笔记")
+                    if(noted&&word.isBlank())Placeholder("还没有知识点笔记", "阅读时点标题栏的铅笔即可记录。")
                     else if(marked&&word.isBlank())Placeholder("还没有标记重点","阅读时点标题旁的书签，把不熟的考点收在这里。")
                     else Placeholder("没有匹配的考点","可以缩短关键词，或切换到全部资料。")
                 }
@@ -141,7 +159,7 @@ private fun titleOf(book:Book):String=when {
         Row(Modifier.fillMaxWidth().clip(controlShape).clickable{vm.read(t,visible)}.padding(vertical=14.dp),
             verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f).padding(end=12.dp)){
-                Text(t.title,color=Ink,fontSize=16.sp,lineHeight=25.sp,fontWeight=FontWeight.Medium,maxLines=3,overflow=TextOverflow.Ellipsis)
+                Text(t.title,color=Ink,fontSize=17.sp,lineHeight=27.sp,fontWeight=FontWeight.Medium,maxLines=3,overflow=TextOverflow.Ellipsis)
                 Text(t.section.ifBlank{titleOf(book)}+" · "+t.pages,Modifier.padding(top=5.dp),
                     fontSize=13.sp,lineHeight=19.sp,maxLines=2,overflow=TextOverflow.Ellipsis,color=Muted)
             }
@@ -160,13 +178,18 @@ private fun titleOf(book:Book):String=when {
     val list=vm.activeLessonList
     val idx=list.indexOf(t)
     val title=Course.label(vm.course)+" · "+titleOf(vm.subject!!.books.first{it.id==t.doc})
+    var directory by remember { mutableStateOf(false) }
+    if (directory) TopicDirectory(list, idx, { directory = false }) { topic ->
+        directory = false
+        if (topic != t) vm.read(topic, list)
+    }
     var options by remember{mutableStateOf(false)}
     if(options)ReadingOptions(vm){options=false}
     var done by remember { mutableStateOf(false) }
     fun step(n:Int){
         if(n in list.indices)vm.read(list[n],list) else done=true
     }
-    Column{
+    Column(Modifier.fillMaxWidth()) {
         Top(title,vm::back,(idx+1).toString()+" / "+list.size+"  ·  "+t.pages){
             TypeControl{options=true}
             NoteAction(vm,t.id)
@@ -188,7 +211,7 @@ private fun titleOf(book:Book):String=when {
                 }
             }
             LazyColumn(state=state,modifier=Modifier.weight(1f),contentPadding=PaddingValues(19.dp,13.dp,19.dp,28.dp),
-                verticalArrangement=Arrangement.spacedBy(13.dp)) {
+                verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 item{
                     Column(Modifier.fillMaxWidth()) {
                         val path=listOf(t.chapter,t.section,t.hint).filter{it.isNotBlank()&&it!=t.title}.distinct().joinToString(" › ")
@@ -209,7 +232,7 @@ private fun titleOf(book:Book):String=when {
                                 }
                             }
                         }
-                        HorizontalDivider(Modifier.padding(top=10.dp),color=Line)
+                        HorizontalDivider(Modifier.padding(top=14.dp),color=Line)
                     }
                 }
                 readingBlocks(item,vm.readingSize)
@@ -224,16 +247,52 @@ private fun titleOf(book:Book):String=when {
             }
         }
         HorizontalDivider(color=Line)
-        Row(Modifier.fillMaxWidth().background(Paper).padding(horizontal=15.dp,vertical=11.dp),
-            horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                OutlinedButton(onClick={step(idx-1)},enabled=idx>0,modifier=Modifier.weight(1f).heightIn(min=50.dp),shape=controlShape,contentPadding=PaddingValues(5.dp)){Text("上一个")}
-                Button(onClick={step(idx+1)},modifier=Modifier.weight(1f).heightIn(min=50.dp),shape=controlShape,contentPadding=PaddingValues(5.dp)){Text(if(idx==list.lastIndex)"完成" else "下一个")}
+        Row(Modifier.fillMaxWidth().background(Paper).padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { step(idx - 1) }, enabled = idx > 0, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(2.dp)) { Text("上一个", fontSize = 16.sp) }
+            TextButton(onClick = { directory = true }, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(2.dp)) {
+                Icon(StudyIcons.files, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("目录", fontSize = 16.sp)
+            }
+            Button(onClick = { step(idx + 1) }, modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
+                shape = controlShape, contentPadding = PaddingValues(4.dp)) {
+                Text(if (idx == list.lastIndex) "完成" else "下一个", fontSize = 16.sp)
+            }
         }
     }
     if(done)AlertDialog(onDismissRequest={done=false},title={Text("本组已看完")},
         text={Text("已保留最后阅读的位置。")},
         confirmButton={TextButton({vm.back()}){Text("返回")}},dismissButton={TextButton({done=false}){Text("留在本页")}})
 }
+@Composable
+private fun TopicDirectory(topics: List<Topic>, current: Int, close: () -> Unit, select: (Topic) -> Unit) {
+    ReadingSheet("目录", close) {
+        var query by rememberSaveable { mutableStateOf("") }
+        SearchBox(query, "查找本组标题") { query = it }
+        val matched = remember(topics, query) {
+            topics.withIndex().filter { (_, topic) -> topic.title.contains(query.trim(), ignoreCase = true) }
+        }
+        key(query) {
+            val first = if (query.isBlank()) (current - 1).coerceAtLeast(0) else 0
+            LazyColumn(state = rememberLazyListState(first), contentPadding = PaddingValues(vertical = 12.dp)) {
+                if (matched.isEmpty()) item { Placeholder("没有匹配的标题") }
+                items(matched, key = { it.value.id }) { (number, topic) ->
+                    val active = number == current
+                    Column(Modifier.fillMaxWidth().clip(controlShape).background(if (active) Mist else SurfaceBase)
+                        .clickable { select(topic) }.padding(horizontal = 12.dp, vertical = 13.dp)) {
+                        Text(topic.title, fontSize = 17.sp, lineHeight = 26.sp,
+                            color = if (active) Pine else Ink, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                        Hint((if (active) "正在阅读 · " else "") + topic.pages, Modifier.padding(top = 3.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun topicSearch(vm:StudyModel,word:String):Set<String>?{
     val subject=vm.course
     val ids by key(subject,word){produceState<Set<String>?>(null,subject,word){

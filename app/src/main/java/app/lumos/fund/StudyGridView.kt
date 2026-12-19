@@ -6,12 +6,15 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
 
@@ -25,27 +28,70 @@ internal fun LazyListScope.readingBlocks(lesson:Lesson,font:Int){
 
 @Composable private fun StudyTable(source:StudyGrid,font:Int) {
     BoxWithConstraints(Modifier.fillMaxWidth()){
-        val compact=maxWidth<540.dp
-        val table=remember(source,compact){if(compact)source.portrait() else source}
-        val n=table.columns.size
-        val cellFont=(font-1).coerceAtLeast(15)
-        val unit=with(LocalDensity.current){cellFont.sp.toDp()}
-        val minWidth=when(n){
-            1->maxWidth
-            2->unit*13+38.dp
-            3->unit*17+48.dp
-            else->unit*(n*6)+18.dp*n
+        val unit = with(LocalDensity.current) { font.sp.toDp() }
+        val compact = maxWidth < unit * 30
+        val table = remember(source, compact) { if (compact) source.portrait() else source }
+        val n = table.columns.size
+        val minWidth = when (n) {
+            1 -> maxWidth
+            2 -> unit * 12 + 36.dp
+            else -> unit * (n * 7) + 18.dp * n
         }
-        val full=maxOf(maxWidth,minWidth)
-        val needsScroll=full>maxWidth
-        val fraction=when(n){1->1f;2->.275f;3->.235f;else->.8f/n}
+        val full = maxOf(maxWidth, minWidth)
+        val narrow = full > maxWidth
+        val rows = remember(table, narrow) { if (narrow) table.labeledRows() else null }
+        var compare by rememberSaveable(table) { mutableStateOf(false) }
+        val fraction = when (n) { 1 -> 1f; 2 -> .275f; 3 -> .235f; else -> .8f / n }
         Column(Modifier.fillMaxWidth()) {
-            if(needsScroll)Hint("左右滑动查看完整表格",Modifier.padding(start=7.dp,bottom=5.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Paper).horizontalScroll(rememberScrollState())){
-                SelectionContainer {
-                    GridLayout(table,cellFont,fraction,Modifier.width(full))
+            if (rows != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Hint(if (compare) "横滑查看各列" else "逐行阅读", Modifier.weight(1f))
+                    TextButton(onClick = { compare = !compare }) {
+                        Text(if (compare) "按行阅读" else "查看表格")
+                    }
+                }
+            } else if (narrow) Hint("左右滑动查看完整表格", Modifier.padding(bottom = 6.dp))
+            if (rows != null && !compare) {
+                ReadingRows(rows, font)
+            } else {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Paper)
+                    .horizontalScroll(rememberScrollState())) {
+                    SelectionContainer { GridLayout(table, font, fraction, Modifier.width(full)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReadingRows(rows: List<List<LabeledCell>>, font: Int) {
+    SelectionContainer {
+        Column(Modifier.fillMaxWidth()) {
+            rows.forEach { row ->
+                HorizontalDivider(color = Line)
+                row.forEachIndexed { index, field ->
+                    val body = field.body
+                    val group = body.bottom - body.top > 1
+                    val key = group || index == 0 || (index == 1 && row.first().body.bottom - row.first().body.top > 1)
+                    val tint = when (body.ink.shade) {
+                        HEADER_GREEN -> RightBg
+                        HEADER_BLUE -> Sky
+                        HEADER_ROSE -> Peach
+                        else -> if (group) Mist else Paper
+                    }
+                    Column(Modifier.fillMaxWidth().background(tint)
+                        .padding(horizontal = if (group) 12.dp else 2.dp, vertical = 8.dp)) {
+                        field.label?.let { label ->
+                            ReadingText(label.value, label.ink, (font - 3).coerceAtLeast(14),
+                                base = Muted, strong = false, inGrid = true)
+                        }
+                        ReadingText(body.value, body.ink, font,
+                            base = if (group) Pine else Ink, strong = key, inGrid = !key)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            HorizontalDivider(color = Line)
         }
     }
 }

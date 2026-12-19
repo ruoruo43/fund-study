@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.unit.*
 
 /**
@@ -76,7 +78,9 @@ internal object ReadingEmphasis {
         out.toAnnotatedString()
     }
     androidx.compose.material3.Text(content,modifier,color=base,fontSize=font.sp,
-        lineHeight=(font+if(inGrid)8 else 13).sp,
+        style = LocalTextStyle.current.copy(lineBreak = LineBreak.Paragraph),
+        letterSpacing = if (inGrid) 0.sp else .25.sp,
+        lineHeight = readingLine(font, inGrid),
         fontWeight=if(strong)FontWeight.SemiBold else FontWeight.Normal)
 }
 
@@ -91,11 +95,13 @@ internal object ReadingEmphasis {
         formula->Wash
         else->Color.Transparent
     }
+    val heading = !memory && !formula && text.length <= 28 &&
+        (text.startsWith("【") && text.endsWith("】") || text.endsWith("："))
     val padded=memory||formula
     SelectionContainer{
-        ReadingText(text,section.ink,font+if(example||memory)1 else 0,
+        ReadingText(text,section.ink,font+if(example||memory||heading)1 else 0,
             Modifier.fillMaxWidth().then(if(padded)Modifier.background(bg,RoundedCornerShape(15.dp))
                 .padding(horizontal=15.dp,vertical=13.dp) else Modifier),
-            strong=example||memory)
+            base = if (heading) Pine else Ink, strong=example||memory||heading)
     }
 }
