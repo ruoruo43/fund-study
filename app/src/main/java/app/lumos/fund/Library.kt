@@ -108,6 +108,15 @@ internal fun unpackLibrary(source: InputStream, expectedHash: String, stage: Fil
     check(sha.digest().hex()==expectedHash)
 }
 
+/** Call only after an existing library could not be opened. Empty and damaged installs need
+ * different guidance. The updater must not write to a damaged installation. */
+internal fun needsLibraryInstall(hasFiles: Boolean, bundled: Boolean): Boolean {
+    if (hasFiles && !bundled) {
+        throw UserError("检测到本机学习库，但未能完整读取。请不要卸载或清除数据。请检查存储空间，或用自己的同签名资料版修复。")
+    }
+    return bundled
+}
+
 class Library(private val context: Context) {
     private val root = File(context.noBackupFilesDir, "library-v1")
     private var db: SQLiteDatabase? = null
@@ -148,11 +157,12 @@ class Library(private val context: Context) {
         val stage=File(base,"staging-v1")
         if(!root.exists() && old.exists())check(old.renameTo(root))
         if(stage.exists())check(stage.deleteRecursively())
-        if(runCatching {openExisting()}.getOrDefault(false)) {
+        val valid = try { openExisting() } catch (_: Exception) { false }
+        if (valid) {
             if(old.exists())old.deleteRecursively()
             return true
         }
-        if(!bundled)return false
+        if (!needsLibraryInstall(root.exists(), bundled)) return false
         progress(1)
         val storage=context.getSystemService(android.os.storage.StorageManager::class.java)
         if(storage.getAllocatableBytes(storage.getUuidForPath(base))<192L*1024*1024)

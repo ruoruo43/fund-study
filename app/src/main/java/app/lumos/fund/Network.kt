@@ -56,26 +56,50 @@ class Network(private val open:(URL)->HttpsURLConnection={it.openConnection() as
     }
 }
 
+/** Android 9/10 and some later archive parsers only call collectCertificates when the
+ * legacy request bit is set. Ask for both, but NEVER use PackageInfo.signatures as evidence.
+ * Authorized updates still need the entire current apkContentsSigners set. */
+@Suppress("DEPRECATION")
+internal const val ARCHIVE_SIGNING_FLAGS = PackageManager.GET_SIGNING_CERTIFICATES or
+    PackageManager.GET_SIGNATURES
+
+internal data class PackageIdentity(
+    val packageName: String,
+    val signers: Set<String>,
+    val versionCode: Long,
+    val versionName: String?
+) {
+    fun verifyUpgrade(candidate: PackageIdentity, expected: Release?): String {
+        if (signers.isEmpty() || candidate.signers.isEmpty())
+            throw UserError("未读取到完整的签名证书，已拒绝安装")
+        if (candidate.packageName != packageName || candidate.signers != signers)
+            throw UserError("软件包名或签名证书不同，已拒绝安装")
+        if (candidate.versionCode <= versionCode)
+            throw UserError("只能安装比当前版本更新的安装包")
+        if (expected != null && (candidate.versionCode != expected.code.toLong() ||
+                "v" + candidate.versionName != expected.version))
+            throw UserError("下载文件的版本与发布页不符")
+        return candidate.versionName ?: "新版"
+    }
+}
+
 object Updates {
     private fun folder(c:Context)=File(c.cacheDir,"verified-updates").apply { mkdirs() }
     private fun pkg(c:Context)=File(folder(c),Policy.apkName)
-    @Suppress("DEPRECATION")
-    private fun signers(info:PackageInfo):Set<String> = info.signingInfo?.apkContentsSigners
-        ?.map { digest(it.toByteArray()) }?.toSet().orEmpty()
+    private fun identity(info: PackageInfo) = PackageIdentity(
+        info.packageName,
+        info.signingInfo?.apkContentsSigners?.map { digest(it.toByteArray()) }?.toSet().orEmpty(),
+        info.longVersionCode,
+        info.versionName
+    )
 
     @Suppress("DEPRECATION")
-    fun checkApk(c:Context,file:File,expected:Release?):String {
-        val pm=c.packageManager
-        val flags=PackageManager.GET_SIGNING_CERTIFICATES
-        val self=pm.getPackageInfo(c.packageName,flags)
-        val next=pm.getPackageArchiveInfo(file.path,flags)?:throw UserError("不是有效的 Android 安装包")
-        val mine=signers(self)
-        if(next.packageName!=c.packageName||mine.isEmpty()||mine!=signers(next))
-            throw UserError("软件包名或签名证书不同，已拒绝安装")
-        if(next.longVersionCode<=self.longVersionCode)throw UserError("只能安装比当前版本更新的安装包")
-        if(expected!=null && (next.longVersionCode!=expected.code.toLong() || "v"+next.versionName!=expected.version))
-            throw UserError("下载文件的版本与发布页不符")
-        return next.versionName?:"新版"
+    fun checkApk(c: Context, file: File, expected: Release?): String {
+        val pm = c.packageManager
+        val self = pm.getPackageInfo(c.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val next = pm.getPackageArchiveInfo(file.path, ARCHIVE_SIGNING_FLAGS)
+            ?: throw UserError("不是有效的 Android 安装包")
+        return identity(self).verifyUpgrade(identity(next), expected)
     }
     fun stage(c:Context,src:InputStream,expected:Release?,onProgress:(Int)->Unit):String {
         val f=File.createTempFile("next-", ".apk",c.cacheDir)

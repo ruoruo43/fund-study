@@ -49,4 +49,12 @@ class EmbeddedTest {
             }finally{folder.deleteRecursively()}
         }
     }
+
+    @Test fun incompleteLibraryIsNotPresentedAsAnEmptyInstallation() {
+        assertFalse(needsLibraryInstall(false, false))
+        assertTrue(needsLibraryInstall(false, true))
+        assertTrue(needsLibraryInstall(true, true))
+        val error = runCatching { needsLibraryInstall(true, false) }.exceptionOrNull()
+        assertTrue(error is UserError && "不要卸载" in error.explanation)
+    }
 }

@@ -21,7 +21,7 @@
 ```sh
 python tools/prepare_library.py /local/source.zip /local/embedded --sha256 "<独立核对过的归档摘要>"
 ./gradlew :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease -PprivateLibraryDir=/local/embedded --dependency-verification strict
-python tools/check_release.py /local/app-release.apk 10400 --embedded
+python tools/check_release.py /local/app-release.apk 10500 --embedded
 ```
 
 生成目录只允许包含 study.bundle。构建脚本计算其摘要，仅在内置版中写入。运行时从签名 APK 流式写入本机临时目录，校验路径、文件数量、大小、完整性和数据库结构，通过后再整体切换。目录已准备好时直接复用，更新程序不会重置进度。资料内容不因内置而获得加密保护，持有内置 APK 的人可能提取其中的数据。内置版仅供本地持有，切勿与公开版混发。
