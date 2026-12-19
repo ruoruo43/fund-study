@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -17,6 +18,16 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import java.security.DigestInputStream
 import java.util.zip.ZipInputStream
+
+fun decodePart(file: File, part: PagePart): Bitmap {
+    val source=BitmapFactory.decodeFile(file.path)?:throw UserError("配图不可用")
+    if(part.begin==0f&&part.end==1f)return source
+    val top=(part.begin*source.height).roundToInt().coerceIn(0,source.height-1)
+    val end=(part.end*source.height).roundToInt().coerceIn(top+1,source.height)
+    val result=Bitmap.createBitmap(source,0,top,source.width,end-top)
+    if(result!==source)source.recycle()
+    return result
+}
 
 internal fun ByteArray.hex():String {
     val digits="0123456789abcdef"
@@ -100,8 +111,7 @@ internal fun unpackLibrary(source: InputStream, expectedHash: String, stage: Fil
 class Library(private val context: Context) {
     private val root = File(context.noBackupFilesDir, "library-v1")
     private var db: SQLiteDatabase? = null
-    val ready get() = db != null
-    fun image(part: PagePart) = safeData(root, part.file)
+    private fun image(part: PagePart) = safeData(root, part.file)
 
     private fun openFile(folder: File) = SQLiteDatabase.openDatabase(
         File(folder, "fund.sqlite").absolutePath, null,
@@ -132,7 +142,7 @@ class Library(private val context: Context) {
     val bundled get() = BuildConfig.LIBRARY_SHA256.isNotEmpty()
 
     fun start(progress:(Int)->Unit):Boolean {
-        if(ready)return true
+        if (db != null) return true
         val base=context.noBackupFilesDir
         val old=File(base,"old-v1")
         val stage=File(base,"staging-v1")
@@ -261,7 +271,6 @@ class Library(private val context: Context) {
         }
         val highIds=high.mapTo(hashSetOf()){it.qid}
         fun review(before:Boolean):ReviewData {
-            val category=if(before)"交卷前错题" else "我的错题"
             val list=query("""SELECT r.paper,r.number,r.qid,q.stem,r.previous,a.id,a.wrong,a.last,q.topic
                FROM review r JOIN personal a ON a.id=r.record JOIN questions q ON q.id=r.qid
                WHERE a.subject=? AND a.snapshot=? ORDER BY a.wrong DESC,a.last DESC,r.number""",id,if(before)"before" else "current") { c ->
@@ -270,10 +279,7 @@ class Library(private val context: Context) {
                     c.getString(8).substringAfterLast(">").compact(35),c.getString(4)),c.getString(5),
                     c.getInt(6),c.getString(7).take(10),qid in highIds)
             }
-            val chapters=query("SELECT name,sum(count) n FROM nodes WHERE subject=? AND source=? AND level=1 GROUP BY name ORDER BY n DESC", id,category) {
-                it.getString(0) to it.getInt(1)
-            }
-            return ReviewData(list,high,chapters)
+            return ReviewData(list,high)
         }
         return SubjectData(s,papers,topics,books,review(false),review(true),all,member,papers.filter {it.category=="高频错题"}.sumOf {it.listed ?: 0},keys,flags,inferred)
     }
@@ -322,14 +328,11 @@ class Library(private val context: Context) {
     private val pictures=object:LruCache<PagePart,Bitmap>(12*1024*1024) {
         override fun sizeOf(key:PagePart,value:Bitmap)=value.allocationByteCount
     }
-    private val banners=LruCache<Int,Bitmap>(2)
     fun picture(part:PagePart)=(pictures.get(part)?:decodePart(image(part),part).also{
         if(it.allocationByteCount<=8*1024*1024)pictures.put(part,it)
     }).asImageBitmap()
-    fun art(res:Int)=(banners.get(res)?:BitmapFactory.decodeResource(context.resources,res,
-        BitmapFactory.Options().apply { inSampleSize=2;inScaled=false }).also{banners.put(res,it)}).asImageBitmap()
     fun trim(){
-        banners.evictAll();pictures.evictAll();nearby.evictAll()
+        pictures.evictAll();nearby.evictAll()
         cards.evictAll()
         lessons.evictAll();inkPages.evictAll()
         synchronized(indexes){indexes.clear()}
@@ -355,9 +358,6 @@ class Library(private val context: Context) {
             JSONArray(it.getString(3)).strings(), it.getString(4),it.getString(5),it.getString(6),parts("stem"),parts("note"))
     }.single()
 
-    fun sourceText(topic:Topic):String=lessons.get(topic.id)?.text?:
-        query("SELECT content FROM topics WHERE id=?",topic.id){it.getString(0)}.single()
-
     @Synchronized private fun pageInk(file:String,bounds:JSONArray):InkPage? {
         inkPages.get(file)?.let{return it}
         return try{
@@ -376,24 +376,16 @@ class Library(private val context: Context) {
         }.single()
         val byPage=(0 until refs.length()).map { refs.getJSONArray(it) }.groupBy { it.getString(0) }
         val entries=mutableListOf<PrintedBlock>()
-        val images=byPage.map { (page,indices) ->
+        byPage.forEach { (page, indices) ->
             query("SELECT file,box,blocks FROM pages WHERE id=?",page){ c ->
-                val bounds=JSONArray(c.getString(1))
-                val top=bounds.getDouble(1)
-                val height=bounds.getDouble(3)-top
-                val blocks=JSONArray(c.getString(2))
-                val pageInk=pageInk(c.getString(0),bounds)
-                val boxes=indices.map { ref->
-                    val block=blocks.getJSONObject(ref.getInt(1))
-                    entries.add(printBlock(block,pageInk))
-                    block.getJSONArray("box")
+                val blocks = JSONArray(c.getString(2))
+                val pageInk = pageInk(c.getString(0), JSONArray(c.getString(1)))
+                indices.forEach { ref ->
+                    entries.add(printBlock(blocks.getJSONObject(ref.getInt(1)), pageInk))
                 }
-                val y1=(boxes.minOf { it.getDouble(1) }-top-3)/height
-                val y2=(boxes.maxOf { it.getDouble(3) }-top+3)/height
-                PagePart(c.getString(0),y1.toFloat().coerceIn(0f,1f),y2.toFloat().coerceIn(0f,1f))
             }.single()
         }
-        return Lesson(topic,content,images,applyInk(content,entries).flatMap{it.reflow()})
+        return Lesson(topic,content,applyInk(content,entries).flatMap{it.reflow()})
     }
     fun close() { db?.close() }
 }

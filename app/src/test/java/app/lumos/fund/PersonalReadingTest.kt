@@ -57,18 +57,4 @@ class PersonalReadingTest{
         val grid=StudyGrid(listOf(.34f,.33f,.33f),2,cells).portrait()
         assertTrue(grid.cells.all{it.value.startsWith("值")||it.ink==ink})
     }
-    @Test fun partialDaysResumeAtFirstUnansweredSlot(){
-        val pool=(1..4).associate{"q$it" to Spot("p",it,"q$it","示例")}
-        val raw=JSONArray(pool.keys.toList()).toString()
-        val picks=JSONArray(listOf("A",org.json.JSONObject.NULL,"","C")).toString()
-        val state=readRound(10,raw,0,picks,pool)!!
-        assertEquals(2,state.answered)
-        assertEquals(1,state.next);assertTrue(state.open)
-        assertEquals(2,state.copy(pos=2).next)
-        assertEquals(1,state.copy(pos=3).next)
-        assertFalse(state.copy(picks=pool.keys.indices.associateWith{"A"}).open)
-        assertNull(readRound(1,raw,4,picks,pool))
-        assertNull(readRound(1,"[\"missing\"]",0,"[null]",pool))
-        assertNull(readRound(1,raw,1,"[]",pool))
-    }
 }

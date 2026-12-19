@@ -9,23 +9,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class Marker(val title:String,val position:Int)
-internal data class Training(val records:Map<String,Record>,val marker:Marker?,val last:Map<String,Int>,val exam:Exam?,val days:Map<Long,Int>,val round:DayRound?)
+internal data class Training(val records:Map<String,Record>,val marker:Marker?,val last:Map<String,Int>)
 internal data class Resume(val title:String,val slots:List<Spot>,val pos:Int,val attempts:Map<Int,String>,val paperId:String?)
-
-internal data class DayRound(val day:Long,val items:List<Spot>,val pos:Int,val picks:Map<Int,String>){
-    val answered get()=picks.count{it.value.isNotEmpty()}
-    val open get()=answered<items.size
-    val next get()=items.indices.map{(it+pos)%items.size}.firstOrNull{picks[it].isNullOrEmpty()}?:pos
-}
-internal fun Session.dailyRound()=dailyDate?.let{DayRound(it,slots,pos,attempts)}
-internal fun readRound(day:Long,ids:String,pos:Int,answers:String,pool:Map<String,Spot>):DayRound?=runCatching{
-    val tokens=JSONArray(ids).strings()
-    require(tokens.size in 1..10&&tokens.distinct().size==tokens.size&&pos in tokens.indices)
-    val choices=JSONArray(answers)
-    require(choices.length()==tokens.size)
-    val attempts=buildMap<Int,String>{for(i in tokens.indices)if(!choices.isNull(i))put(i,choices.getString(i))}
-    DayRound(day,tokens.map{pool.getValue(it)},pos,restoreAttempts(attempts,tokens.size))
-}.getOrNull()
 
 internal fun importRecord(value:String):Record?=runCatching {
     val o=JSONObject(value)
@@ -34,6 +19,23 @@ internal fun importRecord(value:String):Record?=runCatching {
     require(item.times>=0&&item.hits>=0&&item.wrong>=0&&item.hits+item.wrong==item.times)
     item
 }.getOrNull()
+
+/** Version 1 stored just paper:number. Later versions also append the original choice. */
+internal fun restoreSpots(data: SubjectData, items: List<String>): List<Spot>? {
+    val history = (data.review.history + data.earlier.history).associate {
+        (it.spot.paper to it.spot.number) to it.spot
+    }
+    return items.map { key ->
+        val parts = key.split(':', limit = 3)
+        val paper = parts.first()
+        val number = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val original = history[paper to number] ?: run {
+            val id = data.membership[paper]?.getOrNull(number - 1) ?: return null
+            data.byId[id]?.copy(paper = paper, number = number) ?: return null
+        }
+        parts.getOrNull(2)?.let { original.copy(previous = it) } ?: original
+    }
+}
 
 /** Writable progress is independent of the signed, read-only study database. */
 class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
@@ -61,6 +63,7 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
         db.execSQL("CREATE TABLE sets (course INTEGER PRIMARY KEY,slots TEXT)")
         db.execSQL("CREATE TABLE selections (course INTEGER, position INTEGER, choice TEXT, PRIMARY KEY(course,position))")
         db.execSQL("CREATE TABLE positions (course INTEGER, paper TEXT, n INTEGER, PRIMARY KEY(course,paper))")
+        // Keep the original v3 schema. Legacy planning and exam rows are left untouched.
         db.execSQL("CREATE TABLE daily (course INTEGER, day INTEGER, n INTEGER, PRIMARY KEY(course,day))")
         db.execSQL("CREATE TABLE last_exam (course INTEGER PRIMARY KEY, payload TEXT)")
         db.execSQL("CREATE TABLE imported (course INTEGER PRIMARY KEY)")
@@ -154,16 +157,7 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
         val last=buildMap {
             db.rawQuery("SELECT paper,n FROM positions WHERE course=?",args).use{while(it.moveToNext())put(it.getString(0),it.getInt(1))}
         }
-        val days=buildMap {
-            db.rawQuery("SELECT day,n FROM daily WHERE course=?",args).use{while(it.moveToNext())put(it.getLong(0),it.getInt(1))}
-        }
-        val exam=db.rawQuery("SELECT payload FROM last_exam WHERE course=?",args).use{
-            if(it.moveToFirst())runCatching{Exam.parse(it.getString(0))}.getOrNull() else null
-        }
-        val round=db.rawQuery("SELECT day,ids,pos,picks FROM rounds WHERE course=?",args).use{r->
-            if(r.moveToFirst())readRound(r.getLong(0),r.getString(1),r.getInt(2),r.getString(3),data.byId)else null
-        }
-        return Training(log,marker,last,exam,days,round)
+        return Training(log,marker,last)
     }
     internal fun restore(data:SubjectData):Resume? {
         val args=arrayOf(data.course.toString())
@@ -174,15 +168,7 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
         }
         val items=runCatching{JSONArray(json).strings()}.getOrNull()?:return null
         if(items.size !in 1..10000||pos !in items.indices)return null
-        val history=(data.review.history+data.earlier.history).associate { it.spot.let{sp->sp.paper+":"+sp.number to sp} }
-        val rows=items.map { key->
-            history[key]?:run {
-                val parts=key.split(':',limit=3)
-                val pid=parts[0];val n=parts.getOrNull(1)?.toIntOrNull()?:return null
-                val id=data.membership[pid]?.getOrNull(n-1)?:return null
-                data.byId[id]?.copy(paper=pid,number=n,previous=parts.getOrNull(2).orEmpty())?:return null
-            }
-        }
+        val rows = restoreSpots(data, items) ?: return null
         val picks=buildMap {
             db.rawQuery("SELECT position,choice FROM selections WHERE course=?",args).use{
                 while(it.moveToNext())put(it.getInt(0),it.getString(1))
@@ -192,7 +178,7 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
             &&rows.withIndex().all{(i,q)->q.paper==it.id&&q.number==i+1}}?.id
         return Resume(title,rows,pos,restoreAttempts(picks,rows.size),paperId)
     }
-    fun save(s:Int,item:Session,replace:Boolean=false,selection:Boolean=false,record:Record?=null,today:Int?=null,restart:Boolean=false){
+    fun save(s:Int,item:Session,replace:Boolean=false,selection:Boolean=false,record:Record?=null,restart:Boolean=false){
         val spot=item.spot
         writableDatabase.transaction(exclusive=false) {
             if(restart&&item.paperId!=null)execSQL("DELETE FROM paper_history WHERE course=? AND paper=?",arrayOf<Any>(s,item.paperId))
@@ -211,29 +197,8 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
                 selected(this,s,item.pos,item.attempts[item.pos])
                 item.paperId?.let{savePaperChoice(this,s,it,item.pos,item.attempts[item.pos])}
             }
-            item.dailyDate?.let{date->
-                if(replace){
-                    execSQL("INSERT OR REPLACE INTO rounds VALUES (?,?,?,?,?)",arrayOf<Any>(
-                        s,date,JSONArray(item.slots.map{it.qid}).toString(),item.pos,
-                        JSONArray(item.slots.indices.map{item.attempts[it]?:JSONObject.NULL}).toString()))
-                }else if(selection){
-                    execSQL("UPDATE rounds SET picks=? WHERE course=? AND day=?",arrayOf<Any>(
-                        JSONArray(item.slots.indices.map{item.attempts[it]?:JSONObject.NULL}).toString(),s,date))
-                }else execSQL("UPDATE rounds SET pos=? WHERE course=? AND day=?",arrayOf<Any>(item.pos,s,date))
-            }
             if(record!=null)put(this,s,spot.qid,record)
-            if(today!=null)storeDay(this,s,today)
         }
-    }
-    private fun storeDay(db:SQLiteDatabase,s:Int,count:Int) {
-        db.execSQL("INSERT OR REPLACE INTO daily VALUES (?,?,?)",arrayOf<Any>(s,java.time.LocalDate.now().toEpochDay(),count))
     }
     fun favorite(s:Int,id:String,r:Record)=put(writableDatabase,s,id,r)
-    fun finish(s:Int,exam:Exam,changed:Map<String,Record>,today:Int){
-        writableDatabase.transaction(exclusive=false){
-            changed.forEach{(id,r)->put(this,s,id,r)}
-            storeDay(this,s,today)
-            execSQL("INSERT OR REPLACE INTO last_exam VALUES (?,?)",arrayOf<Any>(s,exam.json()))
-        }
-    }
 }

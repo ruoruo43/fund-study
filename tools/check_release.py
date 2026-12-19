@@ -53,7 +53,8 @@ with zipfile.ZipFile(apk) as z:
         data=z.read(info)
         assert not data.startswith((b'SQLite format 3\x00',b'PK\x03\x04')),path
         if path_l.endswith('.dex'):
-            for bad in [b'fake-test-session',b'PRIVATE KEY-----',b'MockWebServer',b'app.lumos.fund.ClientTest',
+            for bad in [b'fake-test-session',b'PRIVATE KEY-----',b'MockWebServer',b'app.lumos.fund.ClientTest', b'/chat/completions', b'protected_api_v1',
+                        'AI 带学'.encode(), '问 AI'.encode(), '模拟考试'.encode(), '回忆自测'.encode(),
                         '保存更新令牌'.encode(),'更新令牌已保存'.encode()]:
                 assert bad not in data,bad
             assert not re.search(rb'(gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{40,}|sk-[A-Za-z0-9_-]{24,})',data)

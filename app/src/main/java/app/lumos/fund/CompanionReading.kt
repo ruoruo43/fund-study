@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 
 /** Stay on the source question when consulting a reference. Only an explicit practice action
- * opens a new session. This sheet never sends context to the AI service. */
+ * opens a new session. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun References(vm:StudyModel,source:Lesson?=null,question:Question?=null,dismiss:()->Unit){
     val data=vm.subject?:return

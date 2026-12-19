@@ -51,7 +51,7 @@ internal fun readGrid(text:String,raw:JSONArray):StudyGrid?=runCatching {
     StudyGrid(weights,m,cells)
 }.getOrNull()
 
-/** Keep the verbatim text for search, AI context, copy and recovery. */
+/** Keep the verbatim text for search, copy and recovery. */
 internal fun sectionText(text:String,tables:List<JSONObject>):List<Passage>{
     val output=mutableListOf<Passage>()
     var cursor=0

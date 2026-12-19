@@ -11,7 +11,7 @@ data class ExamPaper(val id: String, val title: String, val category: String, va
 data class Topic(val id: String, val title: String, val doc: String, val chapter: String, val section: String, val hint: String, val pages: String)
 data class Book(val id: String, val title: String, val count: Int)
 data class PagePart(val file: String, val begin: Float = 0f, val end: Float = 1f)
-data class Lesson(val topic: Topic, val text: String, val images: List<PagePart>, val sections:List<Passage> = listOf(Passage(text)))
+data class Lesson(val topic: Topic, val text: String, val sections:List<Passage> = listOf(Passage(text)))
 data class Question(
     val qid: String, val source: String, val number: Int, val title: String,
     val stem: String, val options: List<String>, val answer: String, val note: String,
@@ -27,11 +27,10 @@ data class Record(val times: Int = 0, val hits: Int = 0, val wrong: Int = 0, val
             streak=run,pending=!ok || pending && run<2,recent=choice,time=now)
     }
 }
-data class Stats(val questions: Int = 0, val topics: Int = 0, val answered: Int = 0, val tries: Int = 0, val hits: Int = 0, val today: Int = 0)
 data class WrongItem(val spot: Spot, val record: String, val wrong: Int, val day: String, val high: Boolean)
-data class ReviewData(val history: List<WrongItem> = emptyList(), val high: List<Spot> = emptyList(), val chapters: List<Pair<String, Int>> = emptyList())
+data class ReviewData(val history: List<WrongItem> = emptyList(), val high: List<Spot> = emptyList())
 data class Session(val title: String, val slots: List<Spot>, val pos: Int, val question: Question,
-                   val choice: String? = null, val revealed: Boolean = false, val attempts: Map<Int,String> = emptyMap(),val paperId:String?=null,val dailyDate:Long?=null) {
+                   val choice: String? = null, val revealed: Boolean = false, val attempts: Map<Int,String> = emptyMap(),val paperId:String?=null) {
     val spot get() = slots[pos]
     val answered get() = attempts.count { it.value.isNotEmpty() }
     fun resultAt(i:Int,keys:Map<String,String>)=when(val pick=attempts[i]){null->0;""->3;else->if(pick==keys[slots[i].qid])1 else 2}

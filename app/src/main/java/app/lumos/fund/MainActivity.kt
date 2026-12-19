@@ -5,18 +5,13 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,8 +23,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
@@ -47,11 +40,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 
 val Deep=Color(0xff3235a5)
 val Sun=Color(0xffffca60)
@@ -132,8 +121,6 @@ class MainActivity:ComponentActivity(){
             }
         }
     }
-    override fun onResume(){super.onResume();vm.syncDate()}
-    override fun onStop(){if(!isChangingConfigurations)vm.mocks.pause();super.onStop()}
     override fun onTrimMemory(level:Int){super.onTrimMemory(level);if(level>=ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)vm.releaseImages()}
 }
 
@@ -144,15 +131,9 @@ fun App(vm:StudyModel){
     val expanded=with(LocalDensity.current){size.width.toDp()>=720.dp&&size.height.toDp()>=350.dp}
     val holder=rememberSaveableStateHolder()
     val tab=vm.screen
-    val tabs=listOf(Screen.Home,Screen.Bank,Screen.Read,Screen.Review)
-    val main=tab in tabs&&vm.installed
-    BackHandler(enabled=tab!=Screen.Home||vm.chatOpen){
-        when{
-            vm.chatOpen->vm.chatOpen=false
-            main->vm.home(Screen.Home)
-            else->vm.back()
-        }
-    }
+    val tabs = listOf(Screen.Bank, Screen.Read)
+    val main = tab in tabs && vm.installed
+    BackHandler(enabled = tab != Screen.Bank) { vm.back() }
     val message=vm.alert
     LaunchedEffect(message) {
         if(message!=null){
@@ -161,11 +142,8 @@ fun App(vm:StudyModel){
             if(vm.alert==message)vm.alert=null
         }
     }
-    LaunchedEffect(vm.course) {
-        while(true){delay(60000);vm.syncDate()}
-    }
     Box(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()){
-        if(vm.loading || (!vm.installed&&tab==Screen.Home)){
+        if(vm.loading || (!vm.installed&&tab==Screen.Bank)){
             if(vm.loading && vm.percent==0)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(30.dp))}
             else Welcome(vm)
         }else{
@@ -175,36 +153,28 @@ fun App(vm:StudyModel){
                 if(main)Box(Modifier.widthIn(max=1000.dp).fillMaxWidth()){SubjectBar(vm)}
                 Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.TopCenter) {
                     Box(Modifier.widthIn(max=if(main)1000.dp else 796.dp).fillMaxSize()){
-                        key(vm.course){
-                            holder.SaveableStateProvider(vm.course.toString()+"-"+tab.name+
-                                when(tab){Screen.PaperList->vm.category;Screen.Review->"";else->""}) {
-                                when(tab){
-                                    Screen.Home->Dashboard(vm)
-                                    Screen.Bank->Bank(vm)
-                                    Screen.Read->ReaderList(vm)
-                                    Screen.Review->ReviewScreen(vm)
-                                    Screen.PaperList->PapersScreen(vm)
-                                    Screen.Question->QuestionScreen(vm)
-                                    Screen.Lesson->LessonScreen(vm)
-                                    Screen.Finder->FinderScreen(vm)
-                                    Screen.Settings->SettingsScreen(vm)
-                                    Screen.Api->ApiScreen(vm)
-                                    Screen.Update->UpdateScreen(vm)
-                                    Screen.Plan->PlanScreen(vm)
-                                    Screen.Exam->ExamScreen(vm)
-                                    Screen.Result->ResultScreen(vm)
-                                    Screen.Notes->NotesScreen(vm)
-                                    Screen.Chapters->ChapterPicker(vm)
-                                    Screen.Classroom->LiveLesson(vm)
-                                    Screen.MockHub->MockHub(vm)
-                                    Screen.AiPaper->AiPaperView(vm)
-                                    Screen.MistakeTopics->WeakTopics(vm)
-                                    Screen.RetryAi->RetryAi(vm)
-                                    Screen.Outline->OutlineView(vm)
-                                }
+                        val page: @Composable () -> Unit = {
+                            when (tab) {
+                                Screen.Bank -> Bank(vm)
+                                Screen.Read -> ReaderList(vm)
+                                Screen.Collection -> QuestionCollection(vm)
+                                Screen.PaperList -> PapersScreen(vm)
+                                Screen.Question -> QuestionScreen(vm)
+                                Screen.Lesson -> LessonScreen(vm)
+                                Screen.Finder -> FinderScreen(vm)
+                                Screen.Settings -> SettingsScreen(vm)
+                                Screen.Update -> UpdateScreen(vm)
                             }
                         }
-                        if(tab==Screen.Question||tab==Screen.Lesson)TutorFab(vm)
+                        // Only lists need scroll/filter restoration. A new question or lesson
+                        // owns its own selection, reading position and dialog state.
+                        key(vm.course, tab) {
+                            if (tab == Screen.Question || tab == Screen.Lesson) page()
+                            else {
+                                val group = if (tab == Screen.PaperList) vm.category else ""
+                                holder.SaveableStateProvider("${vm.course}-$tab-$group", page)
+                            }
+                        }
                     }
                     if(vm.busy){
                         var slow by remember { mutableStateOf(false) }
@@ -215,7 +185,6 @@ fun App(vm:StudyModel){
                 if(main&&!expanded)AppNavigation(vm,tab,tabs,false)
               }
             }
-            if(vm.chatOpen)TutorSheet(vm)
         }
         SnackbarHost(snack,Modifier.align(Alignment.BottomCenter).padding(bottom=if(main&&!expanded)76.dp else 10.dp))
     }
@@ -224,13 +193,13 @@ fun App(vm:StudyModel){
 @Composable fun compactStudyWidth()=with(LocalDensity.current){LocalWindowInfo.current.containerSize.width.toDp()<355.dp||fontScale>1.18f}
 
 @Composable private fun AppNavigation(vm:StudyModel,tab:Screen,tabs:List<Screen>,rail:Boolean){
-    val labels=listOf("学习","题库","知识点","复习")
-    val icons=listOf(StudyIcons.home,StudyIcons.quiz,StudyIcons.book,StudyIcons.review)
+    val labels=listOf("题库","知识点")
+    val icons=listOf(StudyIcons.quiz,StudyIcons.book)
     if(rail){
         NavigationRail(containerColor=Paper,windowInsets=neutralInsets){
             Spacer(Modifier.height(12.dp))
             tabs.forEachIndexed{i,t->
-                NavigationRailItem(selected=tab==t,onClick={vm.home(t)},
+                NavigationRailItem(selected=tab==t,onClick={vm.selectTab(t)},
                     icon={Icon(icons[i],null)},label={Text(labels[i],fontSize=13.sp)})
             }
         }
@@ -241,7 +210,7 @@ fun App(vm:StudyModel){
             tabs.forEachIndexed{i,t->
                 val on=tab==t
                 val color=if(on)Pine else Muted
-                Column(Modifier.weight(1f).selectable(on,role=Role.Tab,onClick={vm.home(t)})
+                Column(Modifier.weight(1f).selectable(on,role=Role.Tab,onClick={vm.selectTab(t)})
                     .padding(top=8.dp,bottom=6.dp),horizontalAlignment=Alignment.CenterHorizontally){
                     Icon(icons[i],null,tint=color,modifier=Modifier.size(24.dp))
                     Spacer(Modifier.height(4.dp))
@@ -368,12 +337,6 @@ fun App(vm:StudyModel){
 @Composable fun Hint(text:String,modifier:Modifier=Modifier,color:Color=Muted){
     Text(text,modifier,color=color,fontSize=13.sp,lineHeight=20.sp)
 }
-@Composable fun DataPoint(value:String,label:String,light:Boolean=false){
-    Column{
-        Text(value,fontSize=23.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,color=if(light)Color.White else Ink)
-        Hint(label,color=if(light)Color(0xffe2e5ff) else Muted)
-    }
-}
 @Composable fun BadgeIcon(icon:ImageVector,bg:Color=Mist,fg:Color=Pine,size:Int=42){
     Box(Modifier.size(size.dp).background(bg,RoundedCornerShape((size*.32).dp)),contentAlignment=Alignment.Center){
         Icon(icon,null,Modifier.size((size*.52).dp),tint=fg)
@@ -393,6 +356,17 @@ fun App(vm:StudyModel){
         }else if(label.isNotBlank())Hint(label)
     }
 }
+@Composable fun StudyLine(title:String,detail:String,icon:ImageVector,fg:Color=Pine,bg:Color=Mist,click:()->Unit){
+    Row(Modifier.fillMaxWidth().clip(controlShape).clickable(onClick=click).padding(vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+        BadgeIcon(icon,bg,fg,41)
+        Column(Modifier.weight(1f).padding(horizontal=13.dp)){
+            Text(title,fontSize=16.sp,lineHeight=23.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis,color=Ink)
+            Text(detail,Modifier.padding(top=3.dp),fontSize=13.sp,lineHeight=19.sp,color=Muted,maxLines=2,overflow=TextOverflow.Ellipsis)
+        }
+        Icon(StudyIcons.chevronRight,null,Modifier.size(18.dp),tint=Muted)
+    }
+}
+
 @Composable fun EntryRow(title:String,description:String="",badge:@Composable (()->Unit)?=null,
                          trailing:String="",onClick:()->Unit){
     Row(Modifier.fillMaxWidth().heightIn(min=58.dp).clickable(onClick=onClick)

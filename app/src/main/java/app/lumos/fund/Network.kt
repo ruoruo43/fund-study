@@ -4,115 +4,55 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.core.net.toUri
 import android.provider.Settings
-import android.util.Base64
 import androidx.core.content.FileProvider
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.URL
-import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
-import kotlin.math.roundToInt
-
-fun decodePart(file: File, part: PagePart): Bitmap {
-    val source=BitmapFactory.decodeFile(file.path)?:throw UserError("配图不可用")
-    if(part.begin==0f&&part.end==1f)return source
-    val top=(part.begin*source.height).roundToInt().coerceIn(0,source.height-1)
-    val end=(part.end*source.height).roundToInt().coerceIn(top+1,source.height)
-    val result=Bitmap.createBitmap(source,0,top,source.width,end-top)
-    if(result!==source)source.recycle()
-    return result
-}
-fun imageForMessage(file:File,part:PagePart):String {
-    val image=decodePart(file,part)
-    val bytes=ByteArrayOutputStream()
-    try {
-        require(image.compress(Bitmap.CompressFormat.JPEG,86,bytes))
-        if(bytes.size()>1_240_000)throw UserError("图片较大，请仅发送文字")
-        return "data:image/jpeg;base64,"+Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP)
-    } finally {image.recycle()}
-}
 
 class Network(private val open:(URL)->HttpsURLConnection={it.openConnection() as HttpsURLConnection}) {
-    private val active=AtomicReference<HttpsURLConnection?>()
-    @Volatile private var cancelled=false
-    fun cancel(){
-        cancelled=true
-        active.getAndSet(null)?.disconnect()
+    private fun connection(address: String, accept: String): HttpsURLConnection {
+        val url = URL(address)
+        require(url.protocol == "https")
+        return open(url).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 12000
+            readTimeout = 35000
+            useCaches = false
+            setRequestProperty("Accept", accept)
+            setRequestProperty("User-Agent", "FundStudy-Android")
+            setRequestProperty("Cache-Control", "no-store")
+            if (url.host == "api.github.com") setRequestProperty("X-GitHub-Api-Version", "2026-03-10")
+        }
     }
-    private fun connection(address:String, bearer:String, accept:String, post:String?=null, github:Boolean=false):HttpsURLConnection {
-        check(address.startsWith("https://"))
-        require(!github || (bearer.isEmpty() && post==null))
-        val c=open(URL(address))
-        active.set(c)
+
+    fun latest(): Release {
+        val c = connection(Policy.releaseBase + "/latest", "application/vnd.github+json")
         try {
-            if(cancelled)throw java.io.InterruptedIOException()
-            c.instanceFollowRedirects=false
-            c.connectTimeout=12000
-            c.readTimeout=if(post!=null)100000 else 35000
-            c.useCaches=false
-            c.setRequestProperty("Accept",accept)
-            c.setRequestProperty("User-Agent","FundStudy-Android")
-            c.setRequestProperty("Cache-Control","no-store")
-            if(bearer.isNotEmpty()){
-                Policy.credential(bearer)
-                c.setRequestProperty("Authorization","Bearer $bearer")
-            }
-            if(github)c.setRequestProperty("X-GitHub-Api-Version","2026-03-10")
-            if(post!=null){
-                val payload=post.toByteArray(Charsets.UTF_8)
-                c.requestMethod="POST"
-                c.doOutput=true
-                c.setFixedLengthStreamingMode(payload.size)
-                c.setRequestProperty("Content-Type","application/json; charset=utf-8")
-                c.outputStream.use { it.write(payload) }
-            }
-            return c
-        } catch(e:Exception){c.disconnect();throw e}
+            if (c.responseCode !in 200..299) throw Policy.error(c.responseCode)
+            val dest = ByteArrayOutputStream()
+            c.inputStream.use { copyChecked(it, dest, 1_048_576) }
+            return parseRelease(dest.toString("UTF-8"))
+        } finally {
+            c.disconnect()
+        }
     }
-    private fun read(c:HttpsURLConnection,github:Boolean):String {
-        try {
-            if(c.responseCode !in 200..299)throw Policy.error(c.responseCode,github)
-            val dest=ByteArrayOutputStream()
-            c.inputStream.use { copyChecked(it,dest,1_048_576) }
-            return dest.toString("UTF-8")
-        } finally { c.disconnect();active.compareAndSet(c,null) }
-    }
-    fun ask(config:ApiConfig,token:String,clip:ContextClip,history:List<Message>,question:String,image:String?):String {
-        val address=Policy.endpoint(config.url)
-        check(address==config.url)
-        if(token.startsWith("github_pat_")||token.startsWith("ghp_"))throw UserError("GitHub 令牌不能用于答疑")
-        val post=TutorProtocol.request(config,clip,history,question,image).toString()
-        val raw=read(connection(address,token,"application/json",post),false)
-        return TutorProtocol.reply(raw)
-    }
-    internal fun examRequest(config:ApiConfig,token:String,body:String):String{
-        val address=Policy.endpoint(config.url)
-        require(address==config.url&&body.length<=48000)
-        Policy.credential(token)
-        if(token.startsWith("github_pat_")||token.startsWith("ghp_"))throw UserError("请使用答疑服务的令牌")
-        val raw=read(connection(address,token,"application/json",body),false)
-        return TutorProtocol.reply(raw)
-    }
-    fun latest():Release =
-        parseRelease(read(connection(Policy.releaseBase+"/latest","","application/vnd.github+json",github=true),true))
 
     fun download(release: Release,write:(InputStream)->Unit) {
-        var conn=connection(Policy.releaseBase+"/assets/"+release.id,"","application/octet-stream",github=true)
+        var conn=connection(Policy.releaseBase+"/assets/"+release.id,"application/octet-stream")
         try {
             if(conn.responseCode in listOf(302,303,307,308)) {
                 val location=Policy.downloadRedirect(conn.getHeaderField("Location")?:"")
                 conn.disconnect()
                 // Do not forward credentials or cookies to the asset server.
-                conn=connection(location,"","application/octet-stream")
+                conn=connection(location,"application/octet-stream")
             }
-            if(conn.responseCode!=200)throw Policy.error(conn.responseCode,true)
+            if(conn.responseCode!=200)throw Policy.error(conn.responseCode)
             conn.inputStream.use(write)
-        } finally {conn.disconnect();active.compareAndSet(conn,null)}
+        } finally {conn.disconnect()}
     }
 }
 

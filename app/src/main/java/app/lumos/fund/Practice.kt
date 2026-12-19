@@ -1,24 +1,22 @@
 package app.lumos.fund
 
-import androidx.activity.compose.BackHandler
+import android.content.Intent
+import androidx.core.net.toUri
+import java.net.URI
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,23 +90,23 @@ import kotlinx.coroutines.*
 }
 
 @Composable fun NoteEditor(vm:StudyModel,id:String,close:()->Unit){
-    var text by remember(id){mutableStateOf(vm.coach.notes[id].orEmpty())}
+    var text by remember(id){mutableStateOf(vm.notes.entries[id].orEmpty())}
     AlertDialog(onDismissRequest=close,title={Text("我的笔记")},
         text={
             Column(Modifier.imePadding()){
                 OutlinedTextField(text,{text=it.take(3000)},minLines=4,maxLines=10,placeholder={Text("写下理解、口诀或容易混淆的地方")})
-                Hint("只保存在本机，不会发送给 AI。")
+                Hint("笔记只保存在本机。")
             }
-        },confirmButton={TextButton(onClick={vm.coach.note(id,text);close()}){Text("保存")}},
+        },confirmButton={TextButton(onClick={vm.notes.save(id,text);close()}){Text("保存")}},
         dismissButton={TextButton(onClick=close){Text("取消")}})
 }
 @Composable fun NoteAction(vm:StudyModel,id:String){
     var show by remember(id){mutableStateOf(false)}
-    IconButton({show=true}){Icon(StudyIcons.pencilLine,"笔记",tint=if(id in vm.coach.notes)Pine else Ink,modifier=Modifier.size(21.dp))}
+    IconButton({show=true}){Icon(StudyIcons.pencilLine,"笔记",tint=if(id in vm.notes.entries)Pine else Ink,modifier=Modifier.size(21.dp))}
     if(show)NoteEditor(vm,id){show=false}
 }
 @Composable fun MyNote(vm:StudyModel,id:String){
-    vm.coach.notes[id]?.let { note->
+    vm.notes.entries[id]?.let { note->
         WhiteCard { Text("我的笔记",fontWeight=FontWeight.SemiBold,color=Amber)
             Spacer(Modifier.height(7.dp));SelectionContainer{Text(note,fontSize=16.sp,lineHeight=25.sp)} }
     }
@@ -116,15 +114,14 @@ import kotlinx.coroutines.*
 @Composable fun QuestionCard(vm:StudyModel,q:Question,answer:String?,shown:Boolean,pick:(String)->Unit){
     var showNote by remember(q.qid){mutableStateOf(false)}
     if(showNote)NoteEditor(vm,q.qid){showNote=false}
-    val exam=vm.screen in listOf(Screen.Exam,Screen.AiPaper,Screen.RetryAi)
     Column(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
             Text("单选题",modifier=Modifier.background(Mist,RoundedCornerShape(7.dp)).padding(horizontal=10.dp,vertical=5.dp),
                 fontSize=13.sp,lineHeight=19.sp,fontWeight=FontWeight.SemiBold,color=Pine)
             Spacer(Modifier.weight(1f))
-            if(!exam)TextButton(onClick={showNote=true},contentPadding=PaddingValues(horizontal=1.dp)){
+            TextButton(onClick={showNote=true},contentPadding=PaddingValues(horizontal=1.dp)){
                 Icon(StudyIcons.pencilLine,null,Modifier.size(16.dp),tint=Muted)
-                Spacer(Modifier.width(6.dp));Text(if(q.qid in vm.coach.notes)"编辑笔记" else "记笔记",color=Muted,fontSize=14.sp)
+                Spacer(Modifier.width(6.dp));Text(if(q.qid in vm.notes.entries)"编辑笔记" else "记笔记",color=Muted,fontSize=14.sp)
             }
         }
         Spacer(Modifier.height(7.dp))
@@ -177,7 +174,7 @@ import kotlinx.coroutines.*
                     fontSize=16.sp,lineHeight=23.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f,fill=false))
             }
             if(missed)Text("你选了 "+s.choice,Modifier.padding(start=25.dp,top=2.dp),fontSize=14.sp,color=Coral,lineHeight=19.sp)
-            if(s.spot.previous.isNotBlank())Hint((if(s.title=="模拟复盘")"模拟作答 " else "站内作答 ")+s.spot.previous,Modifier.padding(start=25.dp,top=3.dp))
+            if(s.spot.previous.isNotBlank())Hint("历史作答 "+s.spot.previous,Modifier.padding(start=25.dp,top=3.dp))
         }
         Row(verticalAlignment=Alignment.CenterVertically){
             Text(if(explaining)"回看题干" else "查看解析",fontSize=14.sp,color=tone,fontWeight=FontWeight.SemiBold)
@@ -188,8 +185,6 @@ import kotlinx.coroutines.*
 
 @Composable fun Explanation(vm:StudyModel,s:Session){
     val q=s.question
-    val correct=s.choice==q.answer
-    val missed=s.choice!=null&&!correct
     var lookup by remember(q.qid){mutableStateOf(false)}
     if(lookup)References(vm,question=q){lookup=false}
     Column(Modifier.fillMaxWidth()){
@@ -206,7 +201,7 @@ import kotlinx.coroutines.*
         }
         if(q.note.isBlank()&&q.noteImages.isEmpty()){
             val note=supplement(q)
-            if(note==null)Hint("原题未提供解析，可向 AI 追问。")
+            if(note==null)Hint("原题未提供解析，可点「对照讲义」查找相关考点。")
             else{
                 Text(note.title,color=Pine,fontWeight=FontWeight.Bold,fontSize=16.sp)
                 Text(note.body,Modifier.padding(top=8.dp),fontSize=vm.readingSize.sp,lineHeight=(vm.readingSize+11).sp)
@@ -214,22 +209,16 @@ import kotlinx.coroutines.*
             }
         }
         q.noteImages.forEachIndexed{i,p->Spacer(Modifier.height(10.dp));StudyImage(vm,p,i)}
-        vm.records[q.qid]?.takeIf{!vm.busy&&it.times>0}?.let{r->
-            Hint(if(r.pending&&r.streak==0)"已加入本地错题 · 今天再练" else "下次复习  "+java.time.LocalDate.ofEpochDay(nextReview(r)),Modifier.padding(top=14.dp))
+        if (vm.records[q.qid]?.pending == true) {
+            Hint("已收录在错题本，连续答对两次后自动移出。", Modifier.padding(top = 14.dp))
         }
-        val phrase=q.topic.lineSequence().first().substringAfterLast(">").trim()
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            if(phrase.isNotEmpty())OutlinedButton(onClick={vm.relatedQuestions(phrase)},modifier=Modifier.weight(1f).heightIn(min=48.dp),
-                shape=controlShape,contentPadding=PaddingValues(7.dp),border=BorderStroke(1.dp,Line)){
-                Icon(StudyIcons.cards,null,Modifier.size(17.dp));Spacer(Modifier.width(6.dp));Text("再练同考点",fontSize=14.sp)
-            }
-            FilledTonalButton(onClick={
-                vm.draft=if(missed)"我错在哪里？请帮我区分易混选项。" else "请用容易理解的方式解析本题。"
-                vm.chatOpen=true
-            },modifier=Modifier.weight(1f).heightIn(min=48.dp),shape=controlShape,contentPadding=PaddingValues(7.dp)){
-                Icon(StudyIcons.spark,null,Modifier.size(17.dp));Spacer(Modifier.width(6.dp))
-                Text(if(missed)"AI 分析错因" else "AI 讲解",fontSize=14.sp)
+        val phrase = tagTitle(q.topic)
+        if (phrase.isNotEmpty()) {
+            OutlinedButton(onClick = { vm.relatedQuestions(phrase) },
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 48.dp), shape = controlShape) {
+                Icon(StudyIcons.cards, null, Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("再练同考点")
             }
         }
     }
@@ -273,10 +262,10 @@ import kotlinx.coroutines.*
             verticalArrangement=Arrangement.spacedBy(16.dp)){
             if(answerView)item(key="answer"){Explanation(vm,s)}
             else item(key="problem"){QuestionCard(vm,q,s.choice,s.revealed,vm::answer)}
-            if(q.qid in vm.coach.notes)item(key="note"){MyNote(vm,q.qid)}
+            if(q.qid in vm.notes.entries)item(key="note"){MyNote(vm,q.qid)}
         }
         HorizontalDivider(color=Line)
-        Row(Modifier.background(Paper).fillMaxWidth().padding(start=9.dp,end=80.dp,top=11.dp,bottom=11.dp),
+        Row(Modifier.background(Paper).fillMaxWidth().padding(start=9.dp,end=12.dp,top=11.dp,bottom=11.dp),
             horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick={vm.move(s.pos-1)},enabled=s.pos>0,modifier=Modifier.weight(1f),contentPadding=PaddingValues(0.dp)){
                 Text("上一题",fontSize=15.sp)
@@ -290,7 +279,7 @@ import kotlinx.coroutines.*
             }
         }
     }
-    if(grid)NumberDialog(s.pos,s.slots.indices.map{s.resultAt(it,vm.subject!!.keys)},false,
+    if(grid)NumberDialog(s.pos,s.slots.indices.map{s.resultAt(it,vm.subject!!.keys)},
         onPick={grid=false;vm.move(it)},dismiss={grid=false})
     if(end){
         val answered=s.answered
@@ -308,7 +297,7 @@ import kotlinx.coroutines.*
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun NumberDialog(selected:Int,codes:List<Int>,exam:Boolean,onPick:(Int)->Unit,dismiss:()->Unit){
+@Composable fun NumberDialog(selected:Int,codes:List<Int>,onPick:(Int)->Unit,dismiss:()->Unit){
     val scroll=rememberLazyGridState(initialFirstVisibleItemIndex=(selected-6).coerceAtLeast(0))
     ModalBottomSheet(onDismissRequest=dismiss,containerColor=SurfaceBase,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
         Column(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,bottom=18.dp)){
@@ -317,8 +306,7 @@ import kotlinx.coroutines.*
                 Tool(StudyIcons.close,"关闭",Muted,dismiss)
             }
             Spacer(Modifier.height(9.dp))
-            if(exam)Hint("已选 "+codes.count{it==1}+" / "+codes.size+" 题")
-            else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 listOf("答对" to Good,"答错" to Coral,"已看" to Pine,"未答" to Muted).forEachIndexed{i,(title,color)->
                     Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
                         Text(codes.count{it==(i+1)%4}.toString(),fontWeight=FontWeight.Bold,fontSize=22.sp,color=color)
@@ -337,7 +325,7 @@ import kotlinx.coroutines.*
                 contentPadding=PaddingValues(vertical=12.dp)){
                 itemsIndexed(codes){i,v->
                     val shape=RoundedCornerShape(13.dp)
-                    Box(Modifier.heightIn(min=49.dp).semantics{stateDescription=when(v){1->if(exam)"已选" else "答对";2->"答错";3->"看过解析";else->"未答"}}
+                    Box(Modifier.heightIn(min=49.dp).semantics{stateDescription=when(v){1->"答对";2->"答错";3->"看过解析";else->"未答"}}
                         .clip(shape).background(when(v){1->RightBg;2->Peach;3->Mist;else->Wash})
                         .then(if(selected==i)Modifier.border(2.dp,Pine,shape) else Modifier)
                         .clickable {onPick(i)},contentAlignment=Alignment.Center){
@@ -349,63 +337,18 @@ import kotlinx.coroutines.*
     }
 }
 
-@Composable fun ExamScreen(vm:StudyModel) {
-    val e=vm.coach.exam?:return
-    val q=vm.examQuestion?:return
-    var seconds by remember{mutableLongStateOf(((e.until-System.currentTimeMillis()+999)/1000).coerceAtLeast(0))}
-    var ask by remember{mutableStateOf(false)}
-    var grid by remember{mutableStateOf(false)}
-    LaunchedEffect(e.until){
-        while(true){
-            seconds=((e.until-System.currentTimeMillis()+999)/1000).coerceAtLeast(0)
-            if(seconds==0L&&!vm.busy){vm.finishExam();break}
-            delay(400)
-        }
+
+@Composable internal fun SourceLink(title:String,url:String){
+    val context=LocalContext.current
+    var failed by remember(url){mutableStateOf(false)}
+    TextButton(onClick={
+        runCatching{
+            val address=URI(url)
+            require(address.scheme=="https"&&address.userInfo==null&&address.host!=null)
+            context.startActivity(Intent(Intent.ACTION_VIEW,url.toUri()))
+        }.onFailure{failed=true}
+    },contentPadding=PaddingValues(horizontal=0.dp)){
+        Text(title,fontSize=14.sp);Spacer(Modifier.width(6.dp));Icon(StudyIcons.arrowUpRight,null,Modifier.size(16.dp))
     }
-    Column{
-        Top("限时模拟",vm::back,"已选 "+e.picks.size+" / "+e.ids.size){
-            Text("%02d:%02d".format(seconds/60,seconds%60),fontWeight=FontWeight.Bold,color=if(seconds<120)Coral else Pine)
-            Tool(StudyIcons.layoutGrid,"选题卡"){grid=true}
-            TextButton({ask=true}){Text("结束")}
-        }
-        Track((e.pos+1).toFloat()/e.ids.size,height=4)
-        key(e.pos){LazyColumn(Modifier.weight(1f),contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(12.dp)){
-            item {Hint("第 "+(e.pos+1)+" 题   /   "+e.ids.size+" 题    ·    本机模拟")}
-            item {QuestionCard(vm,q,e.picks[e.pos],false,vm::examSelect)}
-        }}
-        HorizontalDivider(color=Line)
-        Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            OutlinedButton(onClick={vm.examPage(e.pos-1)},enabled=e.pos>0,shape=controlShape,modifier=Modifier.weight(1f).heightIn(min=50.dp)){Text("上一题")}
-            Button(onClick={if(e.pos==e.ids.lastIndex)ask=true else vm.examPage(e.pos+1)},shape=controlShape,modifier=Modifier.weight(1f).heightIn(min=50.dp)){Text(if(e.pos==e.ids.lastIndex)"完成模拟" else "下一题")}
-        }
-    }
-    if(ask)AlertDialog(onDismissRequest={ask=false},title={Text("结束本次模拟？")},
-        text={Text("还有 "+(e.ids.size-e.picks.size)+" 题未选。未答题不计分，也不会作为错题写入。")},
-        confirmButton={TextButton({ask=false;vm.finishExam()}){Text("查看成绩")}},dismissButton={TextButton({ask=false}){Text("继续作答")}})
-    if(grid)NumberDialog(e.pos,e.ids.indices.map{if(it in e.picks)1 else 0},true,{grid=false;vm.examPage(it)},{grid=false})
-}
-@Composable fun ResultScreen(vm:StudyModel){
-    val e=vm.coach.exam?:return
-    val questions=vm.subject!!.byId
-    Column {
-        Top("模拟复盘",vm::back)
-        LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(12.dp)){
-            item{WhiteCard{
-                Text("本次得分",color=Muted)
-                Text((100*e.hits/e.ids.size).toString()+" 分",fontSize=36.sp,fontWeight=FontWeight.Bold,color=Pine)
-                Hint("正确 "+e.hits+" 题   ·   答错 "+(e.picks.size-e.hits)+" 题   ·   未做 "+(e.ids.size-e.picks.size)+" 题")
-                Spacer(Modifier.height(16.dp))
-                Primary(if(e.hits==e.ids.size)"查看全部解析" else "练习错题和未答题",{vm.reviewExam(e.hits<e.ids.size)})
-            }}
-            itemsIndexed(e.ids){i,id->
-                val correct=e.keys[i]==e.picks[i]
-                Group{
-                    EntryRow((i+1).toString()+". "+questions[id]!!.short, "我的选择 "+(e.picks[i]?:"未答")+"  ·  答案 "+e.keys[i],
-                        badge={BadgeIcon(if(correct)StudyIcons.check else StudyIcons.close,if(correct)RightBg else Peach,if(correct)Good else Coral,34)}){
-                        vm.reviewExam(false,i)
-                    }
-                }
-            }
-        }
-    }
+    if(failed)SelectionContainer{Hint(url)}
 }

@@ -1,38 +1,54 @@
 package app.lumos.fund
 
-import java.time.LocalDate
-import java.time.ZoneId
 import kotlin.random.Random
 import org.junit.Assert.*
 import org.junit.Test
 
 class LearningTest {
-    private val date=LocalDate.of(2025,6,2)
-    private val epoch=date.toEpochDay()
-    private val today=date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    private val prior=date.minusDays(8).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     private val pool=(1..80).map{Spot("sample",it,"q"+it,"Item "+it)}
 
-    @Test fun mixtureLimitsAndPriorities(){
-        val log=(1..5).associate{"q"+it to Record().answer("A","B",prior)} +
-            (6..15).associate{"q"+it to Record().answer("A","B",today)}
-        val p=todaySet(pool,log,epoch,20,10,Random(1))
-        assertEquals(10,p.spots.size)
-        assertEquals(10,p.spots.map{it.qid}.distinct().size)
-        assertEquals(5,p.review)
-        assertEquals(3,p.weak)
-        assertEquals(2,p.fresh)
-        assertTrue(p.spots.take(5).all{it.number<=5})
+    @Test fun quickPracticePicksNewQuestionsBeforeRepeats() {
+        val seen = pool.drop(4).associate { it.qid to Record(times = 1) }
+        val round = quickPractice(pool, seen, Random(1))
+        assertEquals(10, round.size)
+        assertEquals(10, round.distinct().size)
+        assertEquals(pool.take(4).toSet(), round.take(4).toSet())
+        assertEquals(4, quickPractice(pool.take(4), seen).size)
+        assertTrue(quickPractice(emptyList(), seen).isEmpty())
     }
-    @Test fun checkpointsNeverInflateCount(){
-        val old=Record()
-        val first=old.answer("A","B",today)
-        val second=first.answer("B","B",today)
-        val s=Stats().updated(old,first,today).updated(first,second,today)
-        assertEquals(1,s.today);assertEquals(1,s.answered)
-        assertEquals(2,s.tries);assertEquals(1,s.hits)
-        assertEquals(1,Stats().updated(Record(time=prior,times=2),second,today).today)
+
+    @Test fun collectionsAreOnlyFromThisSubjectAndSnapshot() {
+        val current = WrongItem(pool[0], "a", 2, "now", true)
+        val earlier = WrongItem(pool[1], "b", 1, "before", false)
+        val data = SubjectData(1, emptyList(), emptyList(), emptyList(),
+            ReviewData(listOf(current), listOf(pool[0])), ReviewData(listOf(earlier)),
+            pool, emptyMap(), 1, emptyMap())
+        val records = mapOf("q1" to Record(star = true), "q2" to Record(pending = true),
+            "q3" to Record(pending = true, wrong = 3), "other" to Record(pending = true, star = true))
+        fun ids(group: QuestionGroup, before: Boolean = false) =
+            data.questionsFor(group, records, setOf("q2", "topic"), before).map { it.qid }
+        assertEquals(listOf("q3", "q2"), ids(QuestionGroup.Mistakes))
+        assertEquals(listOf("q1"), ids(QuestionGroup.Favorites))
+        assertEquals(listOf("q2"), ids(QuestionGroup.Notes))
+        assertEquals(listOf("q2"), ids(QuestionGroup.History, true))
+        assertEquals(listOf("q1"), ids(QuestionGroup.Repeated))
+        assertTrue(ids(QuestionGroup.Intersection, true).isEmpty())
+        assertEquals(listOf("q1"), ids(QuestionGroup.High))
     }
+
+    @Test fun restorePaperAndImportedMistakesWithoutLosingOriginalChoice() {
+        val old = pool[1].copy(paper = "w", number = 1, previous = "C")
+        val data = SubjectData(1, emptyList(), emptyList(), emptyList(),
+            ReviewData(listOf(WrongItem(old, "a", 2, "now", true))), ReviewData(),
+            pool, mapOf("p" to listOf("q1", "q2")), 0, emptyMap())
+        val restored = restoreSpots(data, listOf("p:2", "w:1", "w:1:D"))!!
+        assertEquals(pool[1].copy(paper = "p"), restored[0])
+        assertEquals(old, restored[1])
+        assertEquals(old.copy(previous = "D"), restored[2])
+        assertNull(restoreSpots(data, listOf("missing:1")))
+        assertNull(restoreSpots(data, listOf("p:0")))
+    }
+
     @Test fun sessionKeepsSelectionsBySlot(){
         val q=Question("q1","sample",1,"title","question",listOf("one","two","three","four"),"A","","",emptyList(),emptyList())
         val base=Session("test",listOf(pool[0],pool[0]),0,q)
@@ -65,40 +81,6 @@ class LearningTest {
         repeat(35){assertTrue(idx.match("unseen-"+it).isEmpty())}
         assertEquals(setOf("2","3"),idx.match("formula"))
     }
-    @Test fun respectsRemainderAndExhaustedPools(){
-        assertEquals(2,todaySet(pool,emptyMap(),epoch,20,18).spots.size)
-        assertEquals(10,todaySet(pool,emptyMap(),epoch,20,20).spots.size)
-        val studied=pool.associate {it.qid to Record().answer("A","A",today)}
-        assertEquals(10,todaySet(pool,studied,epoch,20,20).spots.size)
-        assertEquals(3,todaySet(pool.take(3),emptyMap(),epoch,20,0).spots.size)
-        assertTrue(todaySet(emptyList(),emptyMap(),epoch,20,0).spots.isEmpty())
-    }
-    @Test fun nextDateMatchesButton(){
-        assertEquals(listOf(0,1,3,7,14,30,30),(0..6).map(::reviewDelay))
-        val log=Record().answer("B","A",today)
-        assertEquals(epoch,nextReview(log))
-        assertEquals(epoch+1,nextReview(log.answer("A","A",today)))
-    }
-
-    @Test fun validExamRequiresCompleteKeyAndDistinctIds() {
-        val ok=Exam(listOf("a","b"),6000,mapOf(0 to "C"))
-        val ids=setOf("a","b")
-        assertTrue(ok.validFor(ids))
-        assertTrue(ok.copy(finished=true,keys=listOf("D","D")).validFor(ids))
-        assertFalse(ok.copy(ids=listOf("a","a")).validFor(ids))
-        assertFalse(ok.copy(finished=true).validFor(ids))
-        assertFalse(ok.copy(picks=mapOf(4 to "D")).validFor(ids))
-        assertFalse(ok.copy(pos=5).validFor(ids))
-        assertFalse(ok.validFor(setOf("a")))
-    }
-
-    @Test fun knownFallbackDoesNotCountAsWeak() {
-        val studied=pool.associate {it.qid to Record().answer("A","A",today)}
-        val material=todaySet(pool,studied,epoch,20,20,Random(1))
-        assertEquals(0,material.review+material.weak+material.fresh)
-        assertEquals(10,material.spots.size)
-    }
-
     @Test fun digestHandlesNegativeBytes(){
         assertEquals("00ff80ab7f",byteArrayOf(0,-1,-128,-85,127).hex())
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",digest("abc".toByteArray()))
