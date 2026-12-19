@@ -23,8 +23,8 @@ internal class StudyIndex(private val rows:List<Pair<String,String>>) {
 /** Pick unseen questions first. The pool is already deduplicated and excludes flagged items. */
 internal fun quickPractice(pool: List<Spot>, records: Map<String, Record>, random: Random = Random.Default): List<Spot> {
     val (fresh, seen) = pool.partition { (records[it.qid]?.times ?: 0) == 0 }
-    val first = fresh.shuffled(random).take(10)
-    return if (first.size == 10) first else first + seen.shuffled(random).take(10 - first.size)
+    val first = fresh.sample(10, random)
+    return if (first.size == 10) first else first + seen.sample(10 - first.size, random)
 }
 
 enum class QuestionGroup(val label: String) {

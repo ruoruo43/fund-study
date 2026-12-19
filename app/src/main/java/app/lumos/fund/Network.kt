@@ -112,13 +112,25 @@ object Updates {
             return version
         } finally {f.delete()}
     }
-    fun removeOld(c:Context) {
-        val file=pkg(c)
-        if(file.exists()&&runCatching {checkApk(c,file,null)}.isFailure)file.delete()
+    fun checkedVersion(c: Context): String {
+        val file = pkg(c)
+        if (!file.isFile) throw UserError("安装包缓存已清理，请重新下载或选择文件")
+        return checkApk(c, file, null)
     }
-    fun install(c:Context) {
-        val file=pkg(c)
-        checkApk(c,file,null)
+
+    fun cachedVersion(c: Context): String? {
+        val file = pkg(c)
+        if (!file.isFile) return null
+        return try {
+            checkedVersion(c)
+        } catch (_: UserError) {
+            file.delete()
+            null
+        }
+    }
+
+    internal fun launchInstaller(c: Context) {
+        val file = pkg(c)
         if(!c.packageManager.canRequestPackageInstalls()) {
             c.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,("package:"+c.packageName).toUri()))
             return

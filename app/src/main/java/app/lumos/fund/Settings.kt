@@ -107,45 +107,54 @@ import androidx.compose.ui.semantics.semantics
         TextButton({remove=false;holder.remove()}){Text("移除")}},dismissButton={TextButton({remove=false}){Text("取消")}})
 }
 
-@Composable fun UpdateScreen(vm:StudyModel){
-    val context=LocalContext.current
-    val choose=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->uri?.let(vm::importUpdate)}
+@Composable fun UpdateScreen(vm: StudyModel) {
+    val context = LocalContext.current
+    val updates = vm.updates
+    val state = updates.state
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(updates::importApk)
+    }
+    LaunchedEffect(updates) { updates.inspect() }
     Column {
-        Top("应用更新",vm::back)
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).imePadding().padding(feedPadding),verticalArrangement=Arrangement.spacedBy(15.dp)){
-            WhiteCard{
-                Heading("知屿 "+BuildConfig.VERSION_NAME,20)
-                Hint(Policy.repository,Modifier.padding(top=5.dp))
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color=Line)
-                Hint("从 GitHub 公开发布页获取程序更新，无需登录。更新会保留手机里的资料和学习记录。",Modifier.padding(top=6.dp,bottom=14.dp))
-                Primary("检查新版本",vm::checkRelease,enabled=!vm.checking)
-                if(vm.checking) {
+        Top("应用更新", vm::back)
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(feedPadding),
+            verticalArrangement = Arrangement.spacedBy(15.dp)) {
+            WhiteCard {
+                Heading("知屿 " + BuildConfig.VERSION_NAME, 20)
+                Hint(Policy.repository, Modifier.padding(top = 5.dp))
+                Hint("从 GitHub 获取程序更新，无需登录。覆盖安装会保留学习资料与记录。",
+                    Modifier.padding(top = 12.dp, bottom = 14.dp))
+                Primary("检查新版本", updates::check, enabled = !state.busy)
+                if (state.busy) {
                     Spacer(Modifier.height(10.dp))
-                    if(vm.updateProgress>0)LinearProgressIndicator(progress={vm.updateProgress/100f},modifier=Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (state.percent != null) {
+                        LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    } else LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                if(vm.updateStatus.isNotBlank())Text(vm.updateStatus,Modifier.padding(top=10.dp),color=Ink)
-                if(vm.release!=null&&!vm.checking&&vm.staged.isEmpty())Primary("下载并校验",vm::getRelease)
-                if(vm.staged.isNotBlank()&&!vm.checking) {
-                    Spacer(Modifier.height(9.dp))
-                    Primary("继续安装 "+vm.staged,{
-                        runCatching{Updates.install(context)}.onFailure{vm.alert=it.readable("无法启动系统安装程序")}
-                    })
-                    Hint("如系统要求，请允许本应用安装更新，然后返回再次点击。安装需由你在系统界面确认。")
+                if (state.status.isNotBlank()) Text(state.status, Modifier.padding(top = 10.dp), color = Ink)
+                if (state.offer != null && !state.busy) {
+                    Spacer(Modifier.height(12.dp))
+                    Primary("下载并校验", updates::download)
+                }
+                if (state.staged != null && !state.busy) {
+                    Spacer(Modifier.height(10.dp))
+                    Primary("继续安装 " + state.staged, { updates.install(context) })
+                    Hint("如系统要求，请允许知屿安装更新，再返回这里继续。安装前需由你确认。", Modifier.padding(top = 10.dp))
                 }
             }
-            WhiteCard{
-                Heading("手动更新",17)
+            WhiteCard {
+                Heading("手动更新", 17)
                 Spacer(Modifier.height(6.dp))
-                Hint("仅接受同包名、同签名且版本更高的 APK。应用不会自动安装。")
-                TextButton(onClick={
-                    runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,("https://github.com/"+Policy.repository+"/releases/latest").toUri()))}
-                        .onFailure{vm.alert="未找到浏览器"}
-                }) {Text("打开公开发布页")}
-                OutlinedButton(onClick={choose.launch(arrayOf("*/*"))},enabled=!vm.checking,modifier=Modifier.fillMaxWidth()){
-                    Text("选择本地 APK 并验证")
-                }
+                Hint("仅接受同包名、同签名且版本更高的 APK。")
+                TextButton(onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW,
+                            ("https://github.com/" + Policy.repository + "/releases/latest").toUri()))
+                    }.onFailure { vm.alert = "未找到浏览器" }
+                }) { Text("打开公开发布页") }
+                OutlinedButton(onClick = {
+                    runCatching { choose.launch(arrayOf("*/*")) }.onFailure { vm.alert = "无法打开系统文件选择器" }
+                }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) { Text("选择本地 APK 并验证") }
             }
         }
     }

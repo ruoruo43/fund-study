@@ -10,24 +10,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.LocalDensity
-import kotlinx.coroutines.*
 
-
-@Composable
-private fun RowScope.BankAction(label: String, icon: ImageVector, tint: Color, background: Color, click: () -> Unit) {
-    Column(Modifier.weight(1f).clip(controlShape).background(background).clickable(onClick = click)
-        .padding(vertical = 11.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, Modifier.size(21.dp), tint = tint)
-        Spacer(Modifier.height(6.dp))
-        Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Ink)
-    }
-}
 
 @Composable
 fun ResumeRow(label: String, title: String, detail: String, click: () -> Unit) {
@@ -42,88 +28,15 @@ fun ResumeRow(label: String, title: String, detail: String, click: () -> Unit) {
     }
 }
 
-@Composable fun Bank(vm:StudyModel){
-    val data=vm.subject!!
-    val log=vm.records
-    val answered = remember(data, log) { data.all.count { (log[it.qid]?.times ?: 0) > 0 } }
-    val counts=remember(data,log){
-        Course.categories.map {category->
-            val groups=data.byCategory.getValue(category)
-            Triple(groups.size,groups.sumOf{p->data.membership.getValue(p.id).count{(log[it]?.times?:0)>0}},groups.sumOf{it.count})
-        }
-    }
-    val icons=listOf(StudyIcons.star,StudyIcons.files,StudyIcons.libraryBig,StudyIcons.timer,
-        StudyIcons.bookOpenCheck,StudyIcons.target,StudyIcons.notebookPen,StudyIcons.calendarDays)
-    val fg=listOf(Amber,Pine,Ocean,Plum,Pine,Good,Coral,Ocean)
-    val bg=listOf(cream,Mist,Sky,lilac,Mist,RightBg,Peach,Sky)
-    val wide=with(LocalDensity.current){LocalWindowInfo.current.containerSize.width.toDp()>=765.dp}
-    var filter by rememberSaveable{mutableIntStateOf(0)}
-    val sections=when(filter){
-        1->listOf(0,2,4,5)
-        2->listOf(1,3)
-        3->listOf(6,7)
-        else->Course.categories.indices.toList()
-    }
-    val state=rememberLazyListState()
-    val scope=rememberCoroutineScope()
-    LazyColumn(state=state,contentPadding=PaddingValues(start=20.dp,end=20.dp,top=6.dp,bottom=26.dp)){
-        item {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Heading("题库", 27) }
-                Hint("已练 $answered / ${data.all.size} 题", color = Pine)
-            }
-            Track(answered.toFloat() / data.all.size.coerceAtLeast(1), Modifier.padding(top = 8.dp), height = 5)
-            if (vm.lastTitle.isNotBlank()) {
-                Spacer(Modifier.height(16.dp))
-                ResumeRow("继续练习", vm.lastTitle, "第 ${vm.lastNumber} 题", vm::resume)
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BankAction("随手练", StudyIcons.zap, Pine, Mist, vm::quick)
-                BankAction("错题本", StudyIcons.wrong, Coral, Peach) { vm.openCollection(QuestionGroup.Mistakes) }
-                BankAction("收藏", StudyIcons.bookmark, Amber, cream) { vm.openCollection(QuestionGroup.Favorites) }
-                BankAction("笔记", StudyIcons.notebookPen, Ocean, Sky) { vm.openCollection(QuestionGroup.Notes) }
-            }
-            ChipRail(listOf("全部","按考点","整卷","专项"),filter){filter=it;scope.launch{state.scrollToItem(0)}}
-            Spacer(Modifier.height(5.dp))
-        }
-        items(sections.chunked(if(wide)2 else 1),key={it.joinToString("-")}){row->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(25.dp)){
-                row.forEach {i->
-                    val (groups,done,total)=counts[i]
-                    val unit=when(i){0,2,4->"章";1,3->"套";7->"期";else->"组"}
-                    val cat=Course.categories[i]
-                    Column(Modifier.weight(1f)){
-                        Row(Modifier.fillMaxWidth().clip(controlShape).clickable{vm.papers(cat)}.padding(vertical=13.dp),
-                            verticalAlignment=Alignment.CenterVertically){
-                            BadgeIcon(icons[i],bg[i],fg[i],42)
-                            Column(Modifier.weight(1f).padding(horizontal=13.dp)){
-                                Text(cat,fontWeight=FontWeight.SemiBold,fontSize=16.sp,lineHeight=23.sp,color=Ink)
-                                Spacer(Modifier.height(3.dp))
-                                Hint("$groups $unit · $total 题")
-                            }
-                            if(done>0)Hint("已练 $done",Modifier.padding(end=9.dp),Pine)
-                            Icon(StudyIcons.chevronRight,null,Modifier.size(17.dp),tint=Muted)
-                        }
-                        HorizontalDivider(Modifier.padding(start=56.dp),color=Line,thickness=.7.dp)
-                    }
-                }
-                if(wide&&row.size==1)Spacer(Modifier.weight(1f))
-            }
-        }
-        item{Hint("同一道题在不同卷中共享记录，总进度只计一次。",Modifier.padding(top=16.dp))}
-    }
-}
-
 @Composable fun PapersScreen(vm:StudyModel){
-    val data=vm.subject!!
+    val data = vm.subject ?: return
     val cat=vm.category
-    val records=vm.records
-    val all=data.byCategory.getValue(cat)
-    val counts=remember(records,cat){all.associate{p->p.id to data.membership.getValue(p.id).count{(records[it]?.times?:0)>0}}}
+    val all = data.byCategory[cat].orEmpty()
+    val counts = vm.totals.papers
     var word by rememberSaveable{mutableStateOf("")}
     var filter by rememberSaveable{mutableIntStateOf(0)}
     val papers=remember(cat,word,filter,counts){all.filter{p->
-        val done=counts.getValue(p.id)
+        val done=counts.getOrDefault(p.id, 0)
         p.title.contains(word.trim(),true)&&when(filter){1->done==0;2->done in 1 until p.count;3->done==p.count;else->true}
     }}
     var chosen by remember{mutableStateOf<ExamPaper?>(null)}
@@ -138,7 +51,7 @@ fun ResumeRow(label: String, title: String, detail: String, click: () -> Unit) {
             LazyColumn(contentPadding=feedPadding){
                 if(papers.isEmpty())item{Placeholder("暂时没有匹配的分组","试试换个关键词或进度条件。")}
                 itemsIndexed(papers,key={_,p->p.id}){_,p->
-                    val completed=counts.getValue(p.id)
+                    val completed=counts.getOrDefault(p.id, 0)
                     Row(Modifier.fillMaxWidth().clip(controlShape)
                         .clickable{if(p.id in vm.lastPositions)chosen=p else vm.practicePaper(p)}
                         .padding(vertical=16.dp),verticalAlignment=Alignment.CenterVertically){

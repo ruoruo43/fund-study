@@ -8,9 +8,13 @@ import androidx.core.database.sqlite.transaction
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class Marker(val title:String,val position:Int)
-internal data class Training(val records:Map<String,Record>,val marker:Marker?,val last:Map<String,Int>)
-internal data class Resume(val title:String,val slots:List<Spot>,val pos:Int,val attempts:Map<Int,String>,val paperId:String?)
+internal data class Marker(val title: String, val position: Int)
+internal data class Training(
+    val records: Map<String, Record>,
+    val marker: Marker?,
+    val last: Map<String, Int>,
+    val daily: Resume? = null
+)
 
 internal fun importRecord(value:String):Record?=runCatching {
     val o=JSONObject(value)
@@ -57,6 +61,13 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
         if(readingPosition(key)!=pos)config.edit{putLong("reading-$key",pos)}
     }
 
+    // A separate table leaves v3 answer, legacy rounds and resume rows readable by older builds.
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (!db.isReadOnly) db.execSQL(
+            "CREATE TABLE IF NOT EXISTS daily_practice (course INTEGER PRIMARY KEY, day INTEGER NOT NULL, payload TEXT NOT NULL)"
+        )
+    }
     override fun onCreate(db:SQLiteDatabase){
         db.execSQL("CREATE TABLE answers (course INTEGER, id TEXT, n INTEGER, hits INTEGER, misses INTEGER, streak INTEGER, pending INTEGER, choice TEXT, star INTEGER, at INTEGER, PRIMARY KEY(course,id))")
         db.execSQL("CREATE TABLE sessions (course INTEGER PRIMARY KEY,title TEXT,position INTEGER)")
@@ -157,7 +168,10 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
         val last=buildMap {
             db.rawQuery("SELECT paper,n FROM positions WHERE course=?",args).use{while(it.moveToNext())put(it.getString(0),it.getInt(1))}
         }
-        return Training(log,marker,last)
+        val daily = db.rawQuery("SELECT day,payload FROM daily_practice WHERE course=?", args).use {
+            if (it.moveToFirst()) DailyPractice.decode(it.getLong(0), it.getString(1), data) else null
+        }
+        return Training(log, marker, last, daily)
     }
     internal fun restore(data:SubjectData):Resume? {
         val args=arrayOf(data.course.toString())
@@ -178,26 +192,38 @@ class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
             &&rows.withIndex().all{(i,q)->q.paper==it.id&&q.number==i+1}}?.id
         return Resume(title,rows,pos,restoreAttempts(picks,rows.size),paperId)
     }
-    fun save(s:Int,item:Session,replace:Boolean=false,selection:Boolean=false,record:Record?=null,restart:Boolean=false){
-        val spot=item.spot
-        writableDatabase.transaction(exclusive=false) {
-            if(restart&&item.paperId!=null)execSQL("DELETE FROM paper_history WHERE course=? AND paper=?",arrayOf<Any>(s,item.paperId))
-            if(replace){
-                val list=JSONArray()
-                item.slots.forEach{list.put(it.paper+":"+it.number+if(it.previous.isNotBlank())":"+it.previous else "")}
-                execSQL("INSERT OR REPLACE INTO sets VALUES (?,?)",arrayOf<Any>(s,list.toString()))
-                execSQL("DELETE FROM selections WHERE course=?",arrayOf(s))
-                item.attempts.forEach { (index,value)->selected(this,s,index,value) }
+    /** A single transaction owns both the visible answer and its lifetime counters. */
+    internal fun save(course: Int, item: Session, action: SaveAction, record: Record?) {
+        val plan = action.plan(item)
+        val slots = if (plan.replace) JSONArray().apply {
+            item.slots.forEach { put(it.paper + ":" + it.number + if (it.previous.isNotBlank()) ":" + it.previous else "") }
+        }.toString() else null
+        val dailyPayload = if (plan.daily) DailyPractice.encode(item.resumeData()) else null
+        if (!plan.persistent && record == null) return
+        writableDatabase.transaction(exclusive = false) {
+            if (dailyPayload != null) {
+                execSQL("INSERT OR REPLACE INTO daily_practice(course, day, payload) VALUES (?,?,?)",
+                    arrayOf<Any>(course, checkNotNull(item.day), dailyPayload))
             }
-            if(replace||!selection){
-                execSQL("INSERT OR REPLACE INTO sessions VALUES (?,?,?)",arrayOf<Any>(s,item.title,item.pos))
-                item.paperId?.let{position(this,s,it,spot.number)}
+            if (plan.resetPaper) {
+                execSQL("DELETE FROM paper_history WHERE course=? AND paper=?",
+                    arrayOf<Any>(course, checkNotNull(item.paperId)))
             }
-            if(selection){
-                selected(this,s,item.pos,item.attempts[item.pos])
-                item.paperId?.let{savePaperChoice(this,s,it,item.pos,item.attempts[item.pos])}
+            if (slots != null) {
+                execSQL("INSERT OR REPLACE INTO sets VALUES (?,?)", arrayOf<Any>(course, slots))
+                execSQL("DELETE FROM selections WHERE course=?", arrayOf(course))
+                item.attempts.forEach { (index, value) -> selected(this, course, index, value) }
             }
-            if(record!=null)put(this,s,spot.qid,record)
+            if (plan.position) {
+                execSQL("INSERT OR REPLACE INTO sessions VALUES (?,?,?)", arrayOf<Any>(course, item.title, item.pos))
+                item.paperId?.let { position(this, course, it, item.spot.number) }
+            }
+            if (plan.choice) {
+                val value = item.attempts[item.pos]
+                selected(this, course, item.pos, value)
+                item.paperId?.let { savePaperChoice(this, course, it, item.pos, value) }
+            }
+            if (record != null) put(this, course, item.spot.qid, record)
         }
     }
     fun favorite(s:Int,id:String,r:Record)=put(writableDatabase,s,id,r)

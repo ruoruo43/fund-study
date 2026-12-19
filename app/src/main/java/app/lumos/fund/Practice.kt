@@ -90,18 +90,18 @@ import kotlinx.coroutines.*
 }
 
 @Composable fun NoteEditor(vm:StudyModel,id:String,close:()->Unit){
-    var text by remember(id){mutableStateOf(vm.notes.entries[id].orEmpty())}
+    var text by rememberSaveable(id){mutableStateOf(vm.notes.entries[id].orEmpty())}
     AlertDialog(onDismissRequest=close,title={Text("我的笔记")},
         text={
-            Column(Modifier.imePadding()){
+            Column(Modifier.imePadding().verticalScroll(rememberScrollState())){
                 OutlinedTextField(text,{text=it.take(3000)},minLines=4,maxLines=10,placeholder={Text("写下理解、口诀或容易混淆的地方")})
-                Hint("笔记只保存在本机。")
+                Hint("仅保存在本机 · ${text.length} / 3000")
             }
         },confirmButton={TextButton(onClick={vm.notes.save(id,text);close()}){Text("保存")}},
         dismissButton={TextButton(onClick=close){Text("取消")}})
 }
 @Composable fun NoteAction(vm:StudyModel,id:String){
-    var show by remember(id){mutableStateOf(false)}
+    var show by rememberSaveable(id){mutableStateOf(false)}
     IconButton({show=true}){Icon(StudyIcons.pencilLine,"笔记",tint=if(id in vm.notes.entries)Pine else Ink,modifier=Modifier.size(21.dp))}
     if(show)NoteEditor(vm,id){show=false}
 }
@@ -112,7 +112,7 @@ import kotlinx.coroutines.*
     }
 }
 @Composable fun QuestionCard(vm:StudyModel,q:Question,answer:String?,shown:Boolean,pick:(String)->Unit){
-    var showNote by remember(q.qid){mutableStateOf(false)}
+    var showNote by rememberSaveable(q.qid){mutableStateOf(false)}
     if(showNote)NoteEditor(vm,q.qid){showNote=false}
     Column(Modifier.fillMaxWidth()){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -230,8 +230,10 @@ import kotlinx.coroutines.*
     val rec=vm.records[q.qid]
     var fontPanel by remember{mutableStateOf(false)}
     if(fontPanel)ReadingOptions(vm){fontPanel=false}
-    var grid by remember{mutableStateOf(false)}
-    var end by remember{mutableStateOf(false)}
+    var grid by rememberSaveable { mutableStateOf(false) }
+    var end by rememberSaveable(s.title, s.day) {
+        mutableStateOf(s.day != null && s.answered == s.slots.size)
+    }
     var explaining by rememberSaveable(q.source,s.pos,q.number,s.revealed){mutableStateOf(s.revealed)}
     val bodyState=key(q.source,q.number,s.pos){rememberLazyListState()}
     val explanationState=key(q.source,q.number,s.pos,s.revealed){rememberLazyListState()}
@@ -279,25 +281,66 @@ import kotlinx.coroutines.*
             }
         }
     }
-    if(grid)NumberDialog(s.pos,s.slots.indices.map{s.resultAt(it,vm.subject!!.keys)},
-        onPick={grid=false;vm.move(it)},dismiss={grid=false})
-    if(end){
-        val answered=s.answered
-        val missed=s.slots.indices.filter{s.resultAt(it,vm.subject!!.keys)==2}
-        val unseen=s.slots.indices.firstOrNull {s.attempts[it].isNullOrEmpty()}
-        val left=missed.map{s.slots[it]}
-        AlertDialog(onDismissRequest={end=false},title={Text("本轮小结")},
-            text={Column {
-                Text("已答 "+answered+" / "+s.slots.size+" 题，需巩固 "+left.size+" 题。")
-                if(unseen!=null)TextButton(onClick={end=false;vm.move(unseen)}){Text("补练未答题")}
-            }},
-            confirmButton={TextButton(onClick={end=false;vm.back()}){Text("返回目录")}},
-            dismissButton={TextButton(onClick={end=false;if(left.isEmpty())vm.practice(s.title,s.slots) else vm.practice("巩固练习",left)}){Text(if(left.isEmpty())"再练一遍" else "重练错题")}})
+    if (grid || end) {
+        val keys = vm.subject?.keys ?: return
+        val sheet = remember(s, keys) { s.summary(keys) }
+        if (grid) NumberDialog(sheet, { grid = false; vm.move(it) }, { grid = false })
+        if (end) RoundSummary(
+            sheet, daily = s.day != null, nested = vm.nested, close = { end = false },
+            returnToList = { end = false; vm.back() },
+            fillGap = { end = false; vm.move(it, retryViewed = true) },
+            review = { end = false; grid = true },
+            practice = {
+                end = false
+                if (sheet.missed.isEmpty()) vm.repeatRound()
+                else vm.practice("巩固练习", sheet.missed.map(s.slots::get))
+            }
+        )
     }
 }
 
+@Composable
+private fun RoundSummary(
+    sheet: AnswerSheet,
+    daily: Boolean,
+    nested: Boolean,
+    close: () -> Unit,
+    returnToList: () -> Unit,
+    fillGap: (Int) -> Unit,
+    review: () -> Unit,
+    practice: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Heading(if (daily) "每日一练小结" else "本轮小结", 21) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("已答 ${sheet.answered} / ${sheet.codes.size} 题", fontSize = 17.sp)
+                Track(sheet.answered.toFloat() / sheet.codes.size, Modifier.padding(vertical = 12.dp))
+                Text("答对 ${sheet.correct} 题 · 答错 ${sheet.missed.size} 题")
+                if (sheet.viewed > 0) Hint("另有 ${sheet.viewed} 题只看过答案，未计入作答。", Modifier.padding(top = 8.dp))
+                sheet.firstUnanswered?.let { index ->
+                    TextButton(onClick = { fillGap(index) }) { Text("补练未答题") }
+                }
+                TextButton(onClick = review) { Text("查看答题卡") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = returnToList) { Text(if (nested) "返回原题" else "返回目录") }
+        },
+        dismissButton = {
+            if (sheet.missed.isNotEmpty()) TextButton(onClick = practice) { Text("重练错题") }
+            else if (!daily && sheet.answered == sheet.codes.size)
+                TextButton(onClick = practice) { Text("再练一遍") }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun NumberDialog(selected:Int,codes:List<Int>,onPick:(Int)->Unit,dismiss:()->Unit){
+@Composable fun NumberDialog(sheet: AnswerSheet, onPick: (Int) -> Unit, dismiss: () -> Unit) {
+    val selected = sheet.current
+    val codes = sheet.codes
+    val counts = listOf(sheet.correct, sheet.missed.size, sheet.viewed, sheet.unseen)
     val scroll=rememberLazyGridState(initialFirstVisibleItemIndex=(selected-6).coerceAtLeast(0))
     ModalBottomSheet(onDismissRequest=dismiss,containerColor=SurfaceBase,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
         Column(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,bottom=18.dp)){
@@ -309,12 +352,12 @@ import kotlinx.coroutines.*
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 listOf("答对" to Good,"答错" to Coral,"已看" to Pine,"未答" to Muted).forEachIndexed{i,(title,color)->
                     Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
-                        Text(codes.count{it==(i+1)%4}.toString(),fontWeight=FontWeight.Bold,fontSize=22.sp,color=color)
+                        Text(counts[i].toString(),fontWeight=FontWeight.Bold,fontSize=22.sp,color=color)
                         Hint(title,color=color)
                     }
                 }
             }
-            val nextEmpty=(1..codes.size).asSequence().map{(selected+it)%codes.size}.firstOrNull{codes[it]==0&&it!=selected}
+            val nextEmpty = sheet.nextUnseen
             if(nextEmpty!=null)TextButton(onClick={onPick(nextEmpty)},modifier=Modifier.align(Alignment.CenterHorizontally)){
                 Text("跳到下一道未答题 · 第 ${nextEmpty+1} 题")
                 Spacer(Modifier.width(5.dp));Icon(StudyIcons.arrowRight,null,Modifier.size(16.dp))
