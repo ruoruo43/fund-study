@@ -1,25 +1,7 @@
 package app.lumos.fund
 
-import java.util.Locale
 import kotlin.random.Random
 
-/** Read-only per-subject search index, built off the main thread. No user or server data. */
-internal class StudyIndex(private val rows:List<Pair<String,String>>) {
-    private val cache=object:LinkedHashMap<String,Set<String>>(12,.75f,true) {
-        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Set<String>>?)=size>18
-    }
-    @Synchronized fun match(text:String):Set<String> {
-        val words=text.trim().lowercase(Locale.ROOT).split(spaces).filter(String::isNotBlank).distinct()
-        if(words.isEmpty())return emptySet()
-        val key=words.joinToString(" ")
-        cache[key]?.let{return it}
-        val result=LinkedHashSet<String>()
-        for((id,body) in rows)if(words.all(body::contains))result.add(id)
-        cache[key]=result
-        return result
-    }
-    companion object { private val spaces=Regex("\\s+") }
-}
 /** Pick unseen questions first. The pool is already deduplicated and excludes flagged items. */
 internal fun quickPractice(pool: List<Spot>, records: Map<String, Record>, random: Random = Random.Default): List<Spot> {
     val (fresh, seen) = pool.partition { (records[it.qid]?.times ?: 0) == 0 }

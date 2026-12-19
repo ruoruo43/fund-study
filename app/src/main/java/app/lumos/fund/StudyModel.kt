@@ -56,6 +56,8 @@ class StudyModel(app: Application) : AndroidViewModel(app) {
     var earlier by mutableStateOf(false)
     var lesson by mutableStateOf<Lesson?>(null)
         private set
+    internal var readerQuery by mutableStateOf("")
+        private set
     var activeLessonList by mutableStateOf<List<Topic>>(emptyList())
         private set
     var book by mutableStateOf("")
@@ -141,7 +143,7 @@ class StudyModel(app: Application) : AndroidViewModel(app) {
         earlier = false
         preload = viewModelScope.launch(Dispatchers.IO) {
             delay(1800)
-            prefetch { library.warm(id) }
+            prefetch { library.search.warm(id) }
         }
     }
 
@@ -269,11 +271,12 @@ class StudyModel(app: Application) : AndroidViewModel(app) {
         if (screen == Screen.Question) perform { training?.favorite() }
     }
 
-    fun read(topic: Topic, topics: List<Topic> = subject?.topics.orEmpty()) {
+    fun read(topic: Topic, topics: List<Topic> = subject?.topics.orEmpty(), query: String = "") {
         if (topic !in topics || subject?.topicById?.get(topic.id) != topic) return
         perform {
             val next = withContext(Dispatchers.IO) { library.lesson(topic) }
             lesson = next
+            readerQuery = query
             lastLesson = topic
             activeLessonList = topics
             progress.page(course, topic.id)
@@ -289,7 +292,7 @@ class StudyModel(app: Application) : AndroidViewModel(app) {
             val related = withContext(Dispatchers.IO) {
                 val peers = data.byFocus[phrase].orEmpty().filter { it.qid != excluded && it.qid !in data.flags }
                 if (peers.isNotEmpty()) peers.sample(10) else {
-                    val ids = library.search(data.course, phrase)
+                    val ids = library.search.questions(data.course, phrase)
                     data.eligible.filter { it.qid in ids && it.qid != excluded }.sample(10)
                 }
             }

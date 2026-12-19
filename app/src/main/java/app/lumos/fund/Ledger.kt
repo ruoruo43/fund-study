@@ -42,7 +42,10 @@ internal fun restoreSpots(data: SubjectData, items: List<String>): List<Spot>? {
 }
 
 /** Writable progress is independent of the signed, read-only study database. */
-class Progress(context:Context):SQLiteOpenHelper(context,"training.db",null,3) {
+class Progress(context: Context) : SQLiteOpenHelper(
+    context, "training.db", null, 3,
+    { throw UserError("本机练习记录无法读取。已保留原数据，请不要卸载或清除数据。") }
+) {
     private val legacy=context.getSharedPreferences("progress_v1",Context.MODE_PRIVATE)
     init { setWriteAheadLoggingEnabled(true) }
     private val config=context.getSharedPreferences("preferences",Context.MODE_PRIVATE)

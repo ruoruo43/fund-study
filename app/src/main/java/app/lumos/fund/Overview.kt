@@ -35,9 +35,11 @@ fun ResumeRow(label: String, title: String, detail: String, click: () -> Unit) {
     val counts = vm.totals.papers
     var word by rememberSaveable{mutableStateOf("")}
     var filter by rememberSaveable{mutableIntStateOf(0)}
-    val papers=remember(cat,word,filter,counts){all.filter{p->
+    val papers=remember(cat,word,filter,counts){
+        val query = SearchQuery(word)
+        all.filter{p->
         val done=counts.getOrDefault(p.id, 0)
-        p.title.contains(word.trim(),true)&&when(filter){1->done==0;2->done in 1 until p.count;3->done==p.count;else->true}
+        query.matches(p.title)&&when(filter){1->done==0;2->done in 1 until p.count;3->done==p.count;else->true}
     }}
     var chosen by remember{mutableStateOf<ExamPaper?>(null)}
     Column{

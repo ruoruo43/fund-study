@@ -18,11 +18,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
 
-internal fun LazyListScope.readingBlocks(lesson:Lesson,font:Int){
-    items(lesson.sections.filter{it.text.isNotBlank()},contentType={if(it.grid==null)"paragraph" else "grid"}){section->
-        val table=section.grid
-        if(table==null)ReadingParagraph(section,font)
-        else StudyTable(table,font)
+internal val LocalPageQuery = compositionLocalOf<SearchQuery?> { null }
+
+internal fun LazyListScope.readingBlocks(lesson: Lesson, font: Int, query: SearchQuery? = null) {
+    items(lesson.visibleSections, contentType = { if (it.grid == null) "paragraph" else "grid" }) { section ->
+        CompositionLocalProvider(LocalPageQuery provides query) {
+            val table = section.grid
+            if (table == null) ReadingParagraph(section, font)
+            else StudyTable(table, font)
+        }
     }
 }
 

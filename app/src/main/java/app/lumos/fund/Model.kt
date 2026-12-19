@@ -12,7 +12,9 @@ data class ExamPaper(val id: String, val title: String, val category: String, va
 data class Topic(val id: String, val title: String, val doc: String, val chapter: String, val section: String, val hint: String, val pages: String)
 data class Book(val id: String, val title: String, val count: Int)
 data class PagePart(val file: String, val begin: Float = 0f, val end: Float = 1f)
-data class Lesson(val topic: Topic, val text: String, val sections:List<Passage> = listOf(Passage(text)))
+data class Lesson(val topic: Topic, val text: String, val sections:List<Passage> = listOf(Passage(text))) {
+    val visibleSections = sections.filter { it.text.isNotBlank() }
+}
 data class Question(
     val qid: String, val source: String, val number: Int, val title: String,
     val stem: String, val options: List<String>, val answer: String, val note: String,

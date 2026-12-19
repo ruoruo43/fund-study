@@ -309,16 +309,16 @@ fun App(vm:StudyModel){
                 Hint("首次准备只需一次，完成后可离线学习。",Modifier.padding(vertical=10.dp))
                 Track(vm.percent/100f)
                 Hint("已完成 "+vm.percent+"%",Modifier.padding(top=7.dp))
-            }else if(vm.library.bundled){
-                Heading("学习库暂时无法打开")
-                Hint(vm.loadError,Modifier.padding(vertical=15.dp))
-                Primary("重新准备",vm::openLibrary)
+            } else if (vm.loadError.isNotBlank() || vm.library.bundled) {
+                Heading("学习资料暂时无法打开")
+                Hint(vm.loadError, Modifier.padding(vertical = 15.dp))
+                Primary("重试", vm::openLibrary)
+                TextButton(onClick = { vm.push(Screen.Settings) }) { Text("设置与更新") }
             }else{
                 Heading("此安装包仅用于更新")
                 Spacer(Modifier.height(12.dp))
                 Text("本机还没有学习资料。首次使用请安装个人内置版，启动后会自动准备资料。",fontSize=16.sp,lineHeight=26.sp)
                 Hint("已安装过内置版？请保留原应用与数据。",Modifier.padding(vertical=12.dp))
-                if(vm.loadError.isNotBlank())Hint(vm.loadError,color=Coral)
                 Primary("设置与更新",{vm.push(Screen.Settings)})
             }
         }
@@ -390,10 +390,12 @@ fun App(vm:StudyModel){
 }
 @Composable fun DividerLine(){HorizontalDivider(Modifier.padding(horizontal=16.dp),color=Line,thickness=.8.dp)}
 @Composable fun SearchBox(value:String,label:String,change:(String)->Unit){
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.compose.foundation.text.BasicTextField(value=value,onValueChange={change(it.take(120))},singleLine=true,
         modifier=Modifier.fillMaxWidth(),textStyle=LocalTextStyle.current.copy(color=Ink,fontSize=16.sp,lineHeight=22.sp),
         cursorBrush=SolidColor(Pine),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(
             imeAction=androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
         decorationBox={inner->
             Row(Modifier.fillMaxWidth().clip(controlShape).background(Wash).heightIn(min=49.dp)
                 .padding(start=14.dp,end=5.dp),verticalAlignment=Alignment.CenterVertically){

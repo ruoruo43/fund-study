@@ -98,22 +98,26 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
 }
 
 @Composable fun ReaderList(vm:StudyModel){
-    val data=vm.subject!!
+    val data = vm.subject ?: return
     var word by rememberSaveable{mutableStateOf("")}
-    val results=topicSearch(vm,word)
+    var retry by remember { mutableIntStateOf(0) }
+    val request = lookup(data.course, word, retry) { vm.library.search.topics(data.course, word) }
+    val results = request?.getOrNull()
     val marked = vm.book == "@pinned"
     val noted = vm.book == "@notes"
     val bookmarks = vm.pinnedTopics
     val notes = vm.notes.entries
     val noteCount = remember(data, notes) { data.topics.count { it.id in notes } }
     val visible = remember(results, vm.book, word, data, bookmarks, notes) {
+        val query = SearchQuery(word)
         data.topics.filter { topic ->
             val included = when {
                 marked -> topic.id in bookmarks
                 noted -> topic.id in notes
                 else -> vm.book.isEmpty() || topic.doc == vm.book
             }
-            included && (word.isBlank() || results?.contains(topic.id) == true)
+            included && (word.isBlank() || results?.contains(topic.id) == true ||
+                noted && query.matches(notes[topic.id].orEmpty()))
         }
     }
     val narrow=compactStudyWidth()
@@ -137,26 +141,27 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
                         }
                     }
                 }
-                if(results==null&&word.isNotBlank())item{LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal=19.dp))}
+                if (request?.isFailure == true) item { SearchRetry { retry++ } }
+                else if(results==null&&word.isNotBlank())item{LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal=19.dp))}
                 else if(visible.isEmpty())item{
                     if(noted&&word.isBlank())Placeholder("还没有知识点笔记", "阅读时点标题栏的铅笔即可记录。")
                     else if(marked&&word.isBlank())Placeholder("还没有标记重点","阅读时点标题旁的书签，把不熟的考点收在这里。")
                     else Placeholder("没有匹配的考点","可以缩短关键词，或切换到全部资料。")
                 }
-                items(visible,key={it.id}){t->Box(Modifier.padding(horizontal=19.dp)){TopicItem(vm,t,visible)}}
+                items(visible,key={it.id}){t->Box(Modifier.padding(horizontal=19.dp)){TopicItem(vm, t, visible, word)}}
             }
         }
     }
 }
-@Composable private fun TopicItem(vm:StudyModel,t:Topic,visible:List<Topic>){
-    val book=vm.subject!!.books.first{it.id==t.doc}
+@Composable internal fun TopicItem(vm: StudyModel, t: Topic, visible: List<Topic>, word: String = "") {
+    val book = vm.subject?.bookById?.get(t.doc) ?: return
     val label = when {
         t.id in vm.pinnedTopics -> "重点"
         t.id in vm.notes.entries -> "有笔记"
         else -> ""
     }
     Column{
-        Row(Modifier.fillMaxWidth().clip(controlShape).clickable{vm.read(t,visible)}.padding(vertical=14.dp),
+        Row(Modifier.fillMaxWidth().clip(controlShape).clickable{vm.read(t, visible, word)}.padding(vertical=14.dp),
             verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f).padding(end=12.dp)){
                 Text(t.title,color=Ink,fontSize=17.sp,lineHeight=27.sp,fontWeight=FontWeight.Medium,maxLines=3,overflow=TextOverflow.Ellipsis)
@@ -177,7 +182,14 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
     val t=item.topic
     val list=vm.activeLessonList
     val idx=list.indexOf(t)
-    val title=Course.label(vm.course)+" · "+titleOf(vm.subject!!.books.first{it.id==t.doc})
+    val book = vm.subject?.bookById?.get(t.doc) ?: return
+    val title = Course.label(vm.course) + " · " + titleOf(book)
+    var word by rememberSaveable(t.id) { mutableStateOf(vm.readerQuery) }
+    val query = remember(word) { SearchQuery(word) }
+    val hits = remember(item, query) { item.locate(query) }
+    var searching by rememberSaveable(t.id) { mutableStateOf(word.isNotBlank() && hits.isNotEmpty()) }
+    var match by rememberSaveable(t.id, word) { mutableIntStateOf(0) }
+    androidx.activity.compose.BackHandler(enabled = searching) { searching = false; word = "" }
     var directory by remember { mutableStateOf(false) }
     if (directory) TopicDirectory(list, idx, { directory = false }) { topic ->
         directory = false
@@ -191,13 +203,24 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
     }
     Column(Modifier.fillMaxWidth()) {
         Top(title,vm::back,(idx+1).toString()+" / "+list.size+"  ·  "+t.pages){
+            Tool(StudyIcons.search, "页内查找", if (searching) Pine else Ink) {
+                searching = !searching
+                word = ""
+            }
             TypeControl{options=true}
             NoteAction(vm,t.id)
+        }
+        if (searching) {
+            PageFinder(word, { word = it }, match, hits.size,
+                select = { match = it }, close = { searching = false; word = "" })
         }
         Track((idx+1f)/list.size.coerceAtLeast(1),height=4)
         key(t.id){
             val last=remember(t.id){vm.progress.readingPosition(t.id)}
-            val state=rememberLazyListState((last ushr 32).toInt().coerceIn(0,item.sections.size+2),last.toInt().coerceIn(0,100000))
+            val state=rememberLazyListState((last ushr 32).toInt().coerceIn(0,item.visibleSections.size + 1),last.toInt().coerceIn(0,100000))
+            LaunchedEffect(searching, hits, match) {
+                if (searching && match in hits.indices) state.scrollToItem(1 + hits[match])
+            }
             DisposableEffect(t.id, state) {
                 onDispose {
                     if (state.layoutInfo.totalItemsCount > 0)
@@ -235,7 +258,7 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
                         HorizontalDivider(Modifier.padding(top=14.dp),color=Line)
                     }
                 }
-                readingBlocks(item,vm.readingSize)
+                readingBlocks(item, vm.readingSize, if (searching) query else null)
                 item{
                     OutlinedButton(onClick={preview=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(14.dp)){
                         Icon(StudyIcons.quiz,null,modifier=Modifier.size(19.dp))
@@ -273,7 +296,8 @@ private fun TopicDirectory(topics: List<Topic>, current: Int, close: () -> Unit,
         var query by rememberSaveable { mutableStateOf("") }
         SearchBox(query, "查找本组标题") { query = it }
         val matched = remember(topics, query) {
-            topics.withIndex().filter { (_, topic) -> topic.title.contains(query.trim(), ignoreCase = true) }
+            val search = SearchQuery(query)
+            topics.withIndex().filter { (_, topic) -> search.matches(topic.title) }
         }
         key(query) {
             val first = if (query.isBlank()) (current - 1).coerceAtLeast(0) else 0
@@ -293,71 +317,21 @@ private fun TopicDirectory(topics: List<Topic>, current: Int, close: () -> Unit,
     }
 }
 
-@Composable private fun topicSearch(vm:StudyModel,word:String):Set<String>?{
-    val subject=vm.course
-    val ids by key(subject,word){produceState<Set<String>?>(null,subject,word){
-        if(word.isBlank())value=emptySet() else {
-            delay(75)
-            value=withContext(Dispatchers.IO){vm.library.findTopics(subject,word)}
+@Composable
+private fun PageFinder(
+    text: String, change: (String) -> Unit, current: Int, count: Int, select: (Int) -> Unit, close: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SearchBox(text, "在本页正文和表格中查找", change) }
+            TextButton(onClick = close, contentPadding = PaddingValues(4.dp)) { Text("关闭") }
         }
-    }}
-    return ids
-}
-
-@Composable fun FinderScreen(vm:StudyModel){
-    val course=vm.course
-    LaunchedEffect(course){withContext(Dispatchers.IO){runCatching{vm.library.warm(course)}}}
-    var word by rememberSaveable {mutableStateOf("")}
-    val data=vm.subject!!
-    var error by remember(word){ mutableStateOf(false) }
-    val results by key(word,data.course){produceState<ResultSet?>(null,word,data.course) {
-        if(word.isNotBlank())try {
-            if(word.length<=1)delay(80) else delay(32)
-            value=withContext(Dispatchers.IO){vm.library.results(data,word)}
-        }catch(e:CancellationException){throw e}
-        catch(_:Exception){error=true}
-    }}
-    val topics=results?.lessons.orEmpty()
-    val questions=results?.queries.orEmpty()
-    var selected by rememberSaveable{mutableIntStateOf(0)}
-    Column{
-        Top("搜索",vm::back,Course.names.getValue(vm.course))
-        Column(Modifier.padding(horizontal=16.dp)){
-            SearchBox(word,"搜题或考点，空格分隔关键词"){word=it}
-            Spacer(Modifier.height(10.dp))
-            if(word.isNotBlank() && results!=null)ChipRail(listOf("试题 "+questions.size,"考点 "+topics.size),selected){selected=it}
-            else if(word.isNotBlank()){
-                if(error)Hint("未能完成检索，请重新输入关键词。",color=Coral) else LinearProgressIndicator(Modifier.fillMaxWidth())
-            } else {
-                Subhead("常用关键词")
-                val words=if(vm.course==1)listOf("基金概述","申购","合规管理","信息披露") else listOf("估值","募集","投资退出","DPI","内部收益率")
-                ChipRail(words,-1){word=words[it]}
-            }
+        if (text.isNotBlank()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Hint(if (count == 0) "本页未找到" else "匹配段落 ${current + 1} / $count", Modifier.weight(1f), Pine)
+            if (count > 1) {
+                TextButton(onClick = { select((current + count - 1) % count) }) { Text("上一处") }
+                TextButton(onClick = { select((current + 1) % count) }) { Text("下一处") }
+            } else Spacer(Modifier.height(34.dp))
         }
-        if(word.isNotBlank()&&results!=null)key(word,selected){
-            LazyColumn(contentPadding=feedPadding,verticalArrangement=Arrangement.spacedBy(10.dp)){
-                if(selected==0) {
-                    if(questions.isNotEmpty())item{Primary("练习匹配的 "+questions.size+" 道题",{vm.practice("搜题练习",questions)})}
-                    else item{Placeholder("没有匹配的试题")}
-                    itemsIndexed(questions,key={_,q->q.qid}){i,r->TrainingRow(r.short,r.hint){vm.practice("搜题练习",questions,i)}}
-                }else{
-                    if(topics.isEmpty())item{Placeholder("没有匹配的考点")}
-                    items(topics,key={it.id}){topic->TopicItem(vm,topic,topics)}
-                }
-            }
-        }
-    }
-}
-
-@Composable fun TrainingRow(title:String,meta:String,action:()->Unit){
-    Column{
-        Row(Modifier.fillMaxWidth().clip(controlShape).clickable(onClick=action).padding(vertical=13.dp),verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f).padding(end=13.dp)){
-                Text(title,fontSize=16.sp,color=Ink,lineHeight=25.sp,fontWeight=FontWeight.Medium,maxLines=3,overflow=TextOverflow.Ellipsis)
-                if(meta.isNotEmpty())Text(meta,Modifier.padding(top=5.dp),fontSize=13.sp,color=Muted,lineHeight=19.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-            }
-            Icon(StudyIcons.chevronRight,null,Modifier.size(17.dp),tint=Muted)
-        }
-        HorizontalDivider(color=Line,thickness=.7.dp)
     }
 }

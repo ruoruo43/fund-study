@@ -31,8 +31,8 @@ import kotlinx.coroutines.*
         value=null
         value=try {
             withContext(Dispatchers.Default){
-                Result.success(if(source!=null) ResultSet(vm.library.matchPractice(data,source),emptyList())
-                else ResultSet(emptyList(),vm.library.matchNotes(data,requireNotNull(question))))
+                Result.success(if(source!=null) ResultSet(vm.library.search.matchPractice(data,source),emptyList())
+                else ResultSet(emptyList(),vm.library.search.matchNotes(data,requireNotNull(question))))
             }
         }catch(e:CancellationException){throw e}
         catch(e:Exception){Result.failure(e)}
@@ -65,7 +65,7 @@ import kotlinx.coroutines.*
                             }}
                         }
                         items(lessons,key={it.id}){lesson->
-                            Group{EntryRow(lesson.title,data.books.first{it.id==lesson.doc}.title+" · "+lesson.pages){chosen=lesson}}
+                            Group{EntryRow(lesson.title,data.bookById[lesson.doc]?.title.orEmpty()+" · "+lesson.pages){chosen=lesson}}
                         }
                     }
                     if(questions.isNotEmpty())Primary("开始练习 · "+questions.size+" 题",{

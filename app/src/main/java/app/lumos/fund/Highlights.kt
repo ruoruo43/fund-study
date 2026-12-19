@@ -53,7 +53,8 @@ internal object ReadingEmphasis {
     val highlight=if(night)Color(0xff60471b) else Color(0xffffed9c)
     val emphasis=if(night)Color(0xffffe591) else Color(0xff83231e)
     val label=Pine
-    val content=remember(value,marks,pack,night,inGrid,strong,base){
+    val query = LocalPageQuery.current
+    val content=remember(value,marks,pack,night,inGrid,strong,base,query){
         val original=if(pack?.english!=null)legacySpans(value,pack)else AnnotatedString(value)
         val out=AnnotatedString.Builder(original)
         val prefix=ReadingEmphasis.prefix(value)
@@ -74,6 +75,12 @@ internal object ReadingEmphasis {
             if(r.from>=0&&r.until<=value.length&&r.until>r.from)
                 out.addStyle(SpanStyle(color=fg,background=if(r.highlighted)highlight else Color.Unspecified,
                     fontWeight=FontWeight.SemiBold),r.from,r.until)
+        }
+        query?.ranges(value)?.forEach { range ->
+            out.addStyle(SpanStyle(
+                background = if (night) Color(0xff344d75) else Color(0xffd6e9ff),
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+            ), range.first, range.last + 1)
         }
         out.toAnnotatedString()
     }
