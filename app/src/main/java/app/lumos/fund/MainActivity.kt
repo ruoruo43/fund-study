@@ -9,9 +9,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
+import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 
 class MainActivity : ComponentActivity() {
     private val model: StudyModel by viewModels()
@@ -24,15 +27,24 @@ class MainActivity : ComponentActivity() {
         setContent {
             val systemDark = isSystemInDarkTheme()
             val dark = when (vm.themeMode) { 1 -> false; 2 -> true; else -> systemDark }
-            val view = LocalView.current
-            // The app can explicitly override the device theme.
-            SideEffect {
-                val bars = WindowCompat.getInsetsController(window, view)
-                if (bars.isAppearanceLightStatusBars == dark) bars.isAppearanceLightStatusBars = !dark
-                if (bars.isAppearanceLightNavigationBars == dark) bars.isAppearanceLightNavigationBars = !dark
+            val density = LocalDensity.current
+            val direction = LocalLayoutDirection.current
+            val taps = WindowInsets.tappableElement
+            val buttons = taps.getBottom(density) > 0 || taps.getLeft(density, direction) > 0 ||
+                taps.getRight(density, direction) > 0
+            // Some launchers tint their three-button icons by the device theme even when
+            // the app overrides it. Pair the button area with that theme; gestures follow the page.
+            val navDark = if (buttons) systemDark else dark
+            DisposableEffect(dark, navDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(0, 0) { dark },
+                    navigationBarStyle = SystemBarStyle.auto(0, 0) { navDark }
+                )
+                if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+                onDispose { }
             }
             ReportDrawnWhen { !vm.loading && !vm.fonts.busy }
-            StudyTheme(dark, vm.fonts.pack, vm.spacing) { App(vm) }
+            StudyTheme(dark, vm.fonts.pack, vm.spacing) { App(vm, navDark) }
         }
     }
 

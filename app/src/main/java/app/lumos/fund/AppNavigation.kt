@@ -24,7 +24,7 @@ import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.delay
 
 @Composable
-fun App(vm:StudyModel){
+fun App(vm: StudyModel, navDark: Boolean) {
     val snack=remember{SnackbarHostState()}
     val size=LocalWindowInfo.current.containerSize
     val expanded=with(LocalDensity.current){size.width.toDp()>=720.dp&&size.height.toDp()>=350.dp}
@@ -42,7 +42,13 @@ fun App(vm:StudyModel){
         }
     }
     val pageColor = if (tab == Screen.Question || tab == Screen.Lesson) SurfaceBase else Paper
-    Box(Modifier.fillMaxSize().background(pageColor).safeDrawingPadding()){
+    val navSurface = when {
+        navDark != isNight -> if (navDark) Color(0xff354b65) else Color(0xffadc1d8)
+        main && !expanded -> SurfaceBase
+        else -> pageColor
+    }
+    Box(Modifier.fillMaxSize().background(navSurface).windowInsetsPadding(WindowInsets.navigationBars)
+        .background(pageColor).safeDrawingPadding()) {
         if(vm.loading || (!vm.installed&&tab==Screen.Bank)){
             if(vm.loading && vm.percent==0)Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator(Modifier.size(30.dp))}
             else Welcome(vm)
