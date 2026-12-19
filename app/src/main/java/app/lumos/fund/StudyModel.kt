@@ -11,6 +11,7 @@ enum class Screen { Bank, Read, PaperList, Collection, Question, Lesson, Finder,
 
 /** Own the active subject and navigation. Each subject's practice state is loaded as one unit. */
 class StudyModel(app: Application) : AndroidViewModel(app) {
+    private val lifetime = viewModelScope.coroutineContext.job
     val library = Library(app)
     val progress = Progress(app)
     val notes = StudyNotes(app)
@@ -60,7 +61,10 @@ class StudyModel(app: Application) : AndroidViewModel(app) {
         private set
     var activeLessonList by mutableStateOf<List<Topic>>(emptyList())
         private set
-    var book by mutableStateOf("")
+    private val selectedBooks = mutableStateMapOf<Int, String>()
+    var book: String
+        get() = selectedBooks[course].orEmpty()
+        set(value) { selectedBooks[course] = value }
     var lastLesson by mutableStateOf<Topic?>(null)
         private set
     var pinnedTopics by mutableStateOf<Set<String>>(emptySet())
@@ -139,7 +143,6 @@ class StudyModel(app: Application) : AndroidViewModel(app) {
         pinnedTopics = progress.savedTopics(id).intersect(data.topicById.keys)
         lesson = null
         activeLessonList = emptyList()
-        book = ""
         earlier = false
         preload = viewModelScope.launch(Dispatchers.IO) {
             delay(1800)
@@ -226,7 +229,15 @@ class StudyModel(app: Application) : AndroidViewModel(app) {
         openRound { start(title, items, pos, linked = screen == Screen.Question) }
 
     fun practicePaper(p: ExamPaper, fromStart: Boolean = false) = openRound { paper(p, fromStart) }
-    fun dailyPractice() = openRound { today(LocalDate.now().toEpochDay()) }
+    var currentDay by mutableStateOf(LocalDate.now())
+        private set
+
+    fun refreshDate() { currentDay = LocalDate.now() }
+
+    fun dailyPractice() = openRound {
+        refreshDate()
+        today(currentDay.toEpochDay())
+    }
     fun resume() = openRound { this.resume() }
     fun repeatRound() = openRound { restart() }
 
@@ -303,7 +314,7 @@ class StudyModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         // SQLiteOpenHelper.close waits for writes. Close only once cancelled work has drained.
-        viewModelScope.coroutineContext.job.invokeOnCompletion {
+        lifetime.invokeOnCompletion {
             progress.close()
             library.close()
         }

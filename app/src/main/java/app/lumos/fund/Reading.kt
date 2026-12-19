@@ -156,6 +156,7 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
 @Composable internal fun TopicItem(vm: StudyModel, t: Topic, visible: List<Topic>, word: String = "") {
     val book = vm.subject?.bookById?.get(t.doc) ?: return
     val label = when {
+        t.id in vm.pinnedTopics && t.id in vm.notes.entries -> "重点 · 笔记"
         t.id in vm.pinnedTopics -> "重点"
         t.id in vm.notes.entries -> "有笔记"
         else -> ""
@@ -165,7 +166,11 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
             verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f).padding(end=12.dp)){
                 Text(t.title,color=Ink,fontSize=17.sp,lineHeight=27.sp,fontWeight=FontWeight.Medium,maxLines=3,overflow=TextOverflow.Ellipsis)
-                Text(t.section.ifBlank{titleOf(book)}+" · "+t.pages,Modifier.padding(top=5.dp),
+                val detail = if (vm.book == "@notes") {
+                    val note = vm.notes.entries[t.id].orEmpty()
+                    remember(note, word) { SearchQuery(word).excerpt(note) }
+                } else t.section.ifBlank { titleOf(book) } + " · " + t.pages
+                Text(detail, Modifier.padding(top = 5.dp),
                     fontSize=13.sp,lineHeight=19.sp,maxLines=2,overflow=TextOverflow.Ellipsis,color=Muted)
             }
             if(label.isNotEmpty())Hint(label,Modifier.padding(end=8.dp),Pine)
@@ -183,7 +188,10 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
     val list=vm.activeLessonList
     val idx=list.indexOf(t)
     val book = vm.subject?.bookById?.get(t.doc) ?: return
-    val title = Course.label(vm.course) + " · " + titleOf(book)
+    val compact = compactStudyWidth()
+    val title = if (compact) titleOf(book) else Course.label(vm.course) + " · " + titleOf(book)
+    val position = "${idx + 1} / ${list.size}"
+    val detail = if (compact) position else "$position  ·  ${t.pages}"
     var word by rememberSaveable(t.id) { mutableStateOf(vm.readerQuery) }
     val query = remember(word) { SearchQuery(word) }
     val hits = remember(item, query) { item.locate(query) }
@@ -202,7 +210,7 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
         if(n in list.indices)vm.read(list[n],list) else done=true
     }
     Column(Modifier.fillMaxWidth()) {
-        Top(title,vm::back,(idx+1).toString()+" / "+list.size+"  ·  "+t.pages){
+        Top(title, vm::back, detail) {
             Tool(StudyIcons.search, "页内查找", if (searching) Pine else Ink) {
                 searching = !searching
                 word = ""
@@ -238,7 +246,8 @@ private fun BookFilter(vm: StudyModel, data: SubjectData, notes: Int) {
                 item{
                     Column(Modifier.fillMaxWidth()) {
                         val path=listOf(t.chapter,t.section,t.hint).filter{it.isNotBlank()&&it!=t.title}.distinct().joinToString(" › ")
-                        if(path.isNotEmpty())Hint(path,Modifier.padding(bottom=7.dp),Pine)
+                        val context = if (compact) listOf(path, t.pages).filter { it.isNotBlank() }.joinToString(" · ") else path
+                        if (context.isNotEmpty()) Hint(context, Modifier.padding(bottom = 7.dp), Pine)
                         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                             Column(Modifier.weight(1f).padding(end=7.dp)){
                                 val expanded=t.title.replace('（','(').replace('）',')')

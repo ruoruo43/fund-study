@@ -126,15 +126,22 @@ private fun ReadingRows(rows: List<List<LabeledCell>>, font: Int) {
         // Reserve legible widths, then divide the remainder in the source proportions.
         val pinned=BooleanArray(cols)
         var room=1f
-        repeat(cols){
-            val sum=factors.indices.filterNot{pinned[it]}.sumOf{factors[it].toDouble()}.toFloat()
-            if(sum>0f){
-                val ratio=room/sum
-                for(i in factors.indices)if(!pinned[i]){
-                    factors[i]*=ratio
-                    if(factors[i]<floor){factors[i]=floor;pinned[i]=true;room-=floor}
+        for (pass in 0 until cols) {
+            var sum = 0f
+            for (i in factors.indices) if (!pinned[i]) sum += factors[i]
+            if (sum <= 0f) break
+            val ratio = room / sum
+            var adjusted = false
+            for (i in factors.indices) if (!pinned[i]) {
+                factors[i] *= ratio
+                if (factors[i] < floor) {
+                    factors[i] = floor
+                    pinned[i] = true
+                    room -= floor
+                    adjusted = true
                 }
             }
+            if (!adjusted) break
         }
         val x=IntArray(cols+1)
         for(i in factors.indices)x[i+1]=x[i]+(width*factors[i]).roundToInt()

@@ -91,7 +91,8 @@ internal object DailyPractice {
         // Each question enters the pool once, regardless of the number of archived copies.
         val recent = previous?.slots?.mapTo(hashSetOf()) { it.qid }.orEmpty()
         val (fresh, fallback) = pool.distinctBy { it.qid }.partition { it.qid !in recent }
-        val chosen = fresh.sample(SIZE, random) + fallback.sample(SIZE - minOf(SIZE, fresh.size), random)
+        val first = fresh.sample(SIZE, random)
+        val chosen = first + fallback.sample(SIZE - first.size, random)
         if (chosen.isEmpty()) throw UserError("本科目暂无可用试题")
         return Resume(Course.DAILY, chosen, day = day)
     }

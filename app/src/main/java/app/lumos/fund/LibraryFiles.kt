@@ -37,6 +37,7 @@ internal fun unpackLibrary(source: InputStream, expectedHash: String, stage: Fil
     var total=0L
     var last=-1
     val stream=DigestInputStream(source,sha)
+    val buffer = ByteArray(64 * 1024)
     ZipInputStream(stream).use { zip ->
         while(true){
             val entry=zip.nextEntry?:break
@@ -46,15 +47,14 @@ internal fun unpackLibrary(source: InputStream, expectedHash: String, stage: Fil
             require(paths.size<=EXPECTED_LIBRARY_FILES)
             val f=safeData(stage,path)
             f.parentFile!!.mkdirs()
-            val (size,_)=f.outputStream().use { copyChecked(zip,it,minOf(MAX_FILE,MAX_LIBRARY-total)) }
+            val size = f.outputStream().use { copyLimited(zip, it, minOf(MAX_FILE, MAX_LIBRARY - total), buffer) }
             check(size>0 && size==entry.size)
             total+=size
             val pct=2+paths.size*95/EXPECTED_LIBRARY_FILES
             if(pct!=last){progress(pct);last=pct}
         }
         // ZipInputStream stops at the central directory. Hash the rest, including the end record.
-        val tail=ByteArray(8192)
-        while(stream.read(tail)!=-1) Unit
+        while (stream.read(buffer) != -1) Unit
     }
     require(paths.size==EXPECTED_LIBRARY_FILES && "fund.sqlite" in paths)
     check(sha.digest().hex()==expectedHash)

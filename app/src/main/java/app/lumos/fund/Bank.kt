@@ -50,17 +50,19 @@ private fun RowScope.BankAction(
         Spacer(Modifier.height(5.dp))
         Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Ink)
         if (count != null) Hint(if (count == 0) "暂无" else "$count 题")
-        else Hint("随机 10 题")
+        else Hint("优先新题")
     }
 }
 
 /** The date is local to the phone. Re-evaluate at midnight and after clock changes. */
 @Composable
 private fun TodayCard(vm: StudyModel) {
-    val date by produceState(java.time.LocalDate.now()) {
+    val date = vm.currentDay
+    val compact = compactStudyWidth()
+    LaunchedEffect(vm) {
         while (true) {
             val now = ZonedDateTime.now()
-            value = now.toLocalDate()
+            vm.refreshDate()
             val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
             delay(Duration.between(now, midnight).toMillis().coerceIn(500, 60_000))
         }
@@ -70,6 +72,10 @@ private fun TodayCard(vm: StudyModel) {
     val picks = round?.attempts.orEmpty()
     val done = picks.values.count { it.isNotBlank() }
     val complete = total > 0 && done == total
+    val correct = if (complete && round != null) {
+        val keys = vm.subject?.keys.orEmpty()
+        round.slots.indices.count { picks[it] == keys[round.slots[it].qid] }
+    } else 0
     val label = when {
         complete -> "查看结果"
         round != null -> "继续答题"
@@ -83,26 +89,32 @@ private fun TodayCard(vm: StudyModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(StudyIcons.calendarDays, null, Modifier.size(19.dp), tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text(Course.DAILY, fontSize = 20.sp, lineHeight = 28.sp, color = Color.White,
+                    if (!compact) {
+                        Icon(StudyIcons.calendarDays, null, Modifier.size(19.dp), tint = Color.White)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(Course.DAILY, fontSize = if (compact) 18.sp else 20.sp, lineHeight = 28.sp, color = Color.White,
                         fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(5.dp))
                 val info = when {
                     total == 0 -> "本科目暂无可用试题"
                     round == null -> "随机抽取 $total 题"
-                    complete -> "已完成 · 答对 ${round.slots.indices.count { picks[it] == vm.subject?.keys?.get(round.slots[it].qid) }} 题"
+                    complete && compact -> "答对 $correct / $total 题"
+                    complete -> "已完成 · 答对 $correct 题"
                     else -> "已答 $done / $total 题"
                 }
-                Text("${date.monthValue} 月 ${date.dayOfMonth} 日 · $info", color = Color(0xffefefff),
+                val day = "${date.monthValue} 月 ${date.dayOfMonth} 日"
+                Text(if (compact) "$day\n$info" else "$day · $info", color = Color(0xffefefff),
                     fontSize = 13.sp, lineHeight = 20.sp)
             }
             if (total > 0) Row(Modifier.clip(CircleShape).background(Color.White)
                 .padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = Deep)
-                Spacer(Modifier.width(3.dp))
-                Icon(StudyIcons.arrowRight, null, Modifier.size(16.dp), tint = Deep)
+                if (!compact) {
+                    Spacer(Modifier.width(3.dp))
+                    Icon(StudyIcons.arrowRight, null, Modifier.size(16.dp), tint = Deep)
+                }
             }
         }
         if (round != null) Row(Modifier.fillMaxWidth().padding(top = 13.dp),
@@ -144,7 +156,9 @@ fun Bank(vm: StudyModel) {
                 TodayCard(vm)
                 if (vm.lastTitle.isNotBlank()) {
                     Spacer(Modifier.height(10.dp))
-                    ResumeRow("继续练习", vm.lastTitle, "第 ${vm.lastNumber} 题", vm::resume)
+                    val title = vm.lastTitle.removePrefix("【新版母题】").trimStart()
+                    val detail = if (title != vm.lastTitle) "经典母题 · 第 ${vm.lastNumber} 题" else "第 ${vm.lastNumber} 题"
+                    ResumeRow("继续练习", title, detail, vm::resume)
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 11.dp)) {
                     BankAction("随手练", StudyIcons.zap, Pine, Mist, click = vm::quick)

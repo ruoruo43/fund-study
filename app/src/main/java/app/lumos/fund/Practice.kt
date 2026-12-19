@@ -7,8 +7,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,99 +16,10 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
-import kotlinx.coroutines.*
 
-@Composable fun StudyImage(vm:StudyModel,part:PagePart,index:Int=0){
-    var refresh by remember(part){mutableIntStateOf(0)}
-    var failed by remember(part,refresh){mutableStateOf(false)}
-    val bmp by key(part,refresh){ produceState<ImageBitmap?>(null,part,refresh){
-        try{value=withContext(Dispatchers.IO){vm.library.picture(part)}}catch(e:CancellationException){throw e}
-        catch(_:Exception){failed=true}
-    }}
-    val b=bmp
-    var open by remember(part){mutableStateOf(false)}
-    if(b==null)Box(Modifier.fillMaxWidth().height(65.dp),contentAlignment=Alignment.Center){
-        if(failed)TextButton(onClick={refresh++}){Text("重新加载配图")} else Hint("正在读取配图…")
-    }
-    else {
-        Image(bitmap=b,contentDescription="查看配图 "+(index+1),modifier=Modifier.fillMaxWidth()
-            .aspectRatio(b.width.toFloat()/b.height).clip(RoundedCornerShape(5.dp)).clickable{open=true},contentScale=ContentScale.FillWidth)
-        if(open)Dialog(onDismissRequest={open=false},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)) {
-            val view=LocalView.current
-            SideEffect{
-                (view.parent as? DialogWindowProvider)?.window?.let{window->
-                    val system=WindowCompat.getInsetsController(window,view)
-                    system.isAppearanceLightStatusBars=false
-                    system.isAppearanceLightNavigationBars=false
-                }
-            }
-            var zoom by remember{mutableFloatStateOf(1f)}
-            var shift by remember{mutableStateOf(Offset.Zero)}
-            Box(Modifier.fillMaxSize().background(Color(0xff112024)).safeDrawingPadding()){
-                Image(bitmap=b,contentDescription="放大预览",contentScale=ContentScale.Fit,
-                    modifier=Modifier.fillMaxSize().clip(RectangleShape).pointerInput(b){
-                        detectTransformGestures { _,pan,delta,_->
-                            zoom=(zoom*delta).coerceIn(1f,6f)
-                            val maxX=size.width*(zoom-1)/2
-                            val maxY=size.height*(zoom-1)/2
-                            shift=Offset((shift.x+pan.x).coerceIn(-maxX,maxX),(shift.y+pan.y).coerceIn(-maxY,maxY))
-                        }
-                    }.pointerInput(b){detectTapGestures(onDoubleTap={
-                        zoom=if(zoom>1)1f else 2.7f;shift=Offset.Zero
-                    })}.graphicsLayer {scaleX=zoom;scaleY=zoom;translationX=shift.x;translationY=shift.y})
-                IconButton(onClick={open=false},modifier=Modifier.align(Alignment.TopEnd).padding(10.dp).background(Deep,CircleShape)){
-                    Icon(Icons.Default.Close,"关闭大图",tint=Color.White)
-                }
-                Row(Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(CircleShape).background(Deep)){
-                    TextButton(onClick={zoom=1f;shift=Offset.Zero}){Text("还原",color=Color.White)}
-                    TextButton(onClick={zoom=(zoom+.75f).coerceAtMost(6f)}){Text("放大",color=Color.White)}
-                }
-            }
-        }
-    }
-}
-
-@Composable fun NoteEditor(vm:StudyModel,id:String,close:()->Unit){
-    var text by rememberSaveable(id){mutableStateOf(vm.notes.entries[id].orEmpty())}
-    AlertDialog(onDismissRequest=close,title={Text("我的笔记")},
-        text={
-            Column(Modifier.imePadding().verticalScroll(rememberScrollState())){
-                OutlinedTextField(text,{text=it.take(3000)},minLines=4,maxLines=10,placeholder={Text("写下理解、口诀或容易混淆的地方")})
-                Hint("仅保存在本机 · ${text.length} / 3000")
-            }
-        },confirmButton={TextButton(onClick={vm.notes.save(id,text);close()}){Text("保存")}},
-        dismissButton={TextButton(onClick=close){Text("取消")}})
-}
-@Composable fun NoteAction(vm:StudyModel,id:String){
-    var show by rememberSaveable(id){mutableStateOf(false)}
-    IconButton({show=true}){Icon(StudyIcons.pencilLine,"笔记",tint=if(id in vm.notes.entries)Pine else Ink,modifier=Modifier.size(21.dp))}
-    if(show)NoteEditor(vm,id){show=false}
-}
-@Composable fun MyNote(vm:StudyModel,id:String){
-    vm.notes.entries[id]?.let { note->
-        WhiteCard { Text("我的笔记",fontWeight=FontWeight.SemiBold,color=Amber)
-            Spacer(Modifier.height(7.dp));SelectionContainer{Text(note,fontSize=vm.readingSize.sp,lineHeight=readingLine(vm.readingSize))} }
-    }
-}
 @Composable fun QuestionCard(vm:StudyModel,q:Question,answer:String?,shown:Boolean,pick:(String)->Unit){
     var showNote by rememberSaveable(q.qid){mutableStateOf(false)}
     if(showNote)NoteEditor(vm,q.qid){showNote=false}
@@ -228,7 +137,7 @@ import kotlinx.coroutines.*
     val s=vm.session?:return
     val q=s.question
     val rec=vm.records[q.qid]
-    var fontPanel by remember{mutableStateOf(false)}
+    var fontPanel by rememberSaveable { mutableStateOf(false) }
     if(fontPanel)ReadingOptions(vm){fontPanel=false}
     var grid by rememberSaveable { mutableStateOf(false) }
     var end by rememberSaveable(s.title, s.day) {
@@ -298,88 +207,6 @@ import kotlinx.coroutines.*
         )
     }
 }
-
-@Composable
-private fun RoundSummary(
-    sheet: AnswerSheet,
-    daily: Boolean,
-    nested: Boolean,
-    close: () -> Unit,
-    returnToList: () -> Unit,
-    fillGap: (Int) -> Unit,
-    review: () -> Unit,
-    practice: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Heading(if (daily) "每日一练小结" else "本轮小结", 21) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("已答 ${sheet.answered} / ${sheet.codes.size} 题", fontSize = 17.sp)
-                Track(sheet.answered.toFloat() / sheet.codes.size, Modifier.padding(vertical = 12.dp))
-                Text("答对 ${sheet.correct} 题 · 答错 ${sheet.missed.size} 题")
-                if (sheet.viewed > 0) Hint("另有 ${sheet.viewed} 题只看过答案，未计入作答。", Modifier.padding(top = 8.dp))
-                sheet.firstUnanswered?.let { index ->
-                    TextButton(onClick = { fillGap(index) }) { Text("补练未答题") }
-                }
-                TextButton(onClick = review) { Text("查看答题卡") }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = returnToList) { Text(if (nested) "返回原题" else "返回目录") }
-        },
-        dismissButton = {
-            if (sheet.missed.isNotEmpty()) TextButton(onClick = practice) { Text("重练错题") }
-            else if (!daily && sheet.answered == sheet.codes.size)
-                TextButton(onClick = practice) { Text("再练一遍") }
-        }
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable fun NumberDialog(sheet: AnswerSheet, onPick: (Int) -> Unit, dismiss: () -> Unit) {
-    val selected = sheet.current
-    val codes = sheet.codes
-    val counts = listOf(sheet.correct, sheet.missed.size, sheet.viewed, sheet.unseen)
-    val scroll=rememberLazyGridState(initialFirstVisibleItemIndex=(selected-6).coerceAtLeast(0))
-    ModalBottomSheet(onDismissRequest=dismiss,containerColor=SurfaceBase,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
-        Column(Modifier.fillMaxWidth().padding(start=20.dp,end=20.dp,bottom=18.dp)){
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Box(Modifier.weight(1f)){Heading("答题卡",22)}
-                Tool(StudyIcons.close,"关闭",Muted,dismiss)
-            }
-            Spacer(Modifier.height(9.dp))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf("答对" to Good,"答错" to Coral,"已看" to Pine,"未答" to Muted).forEachIndexed{i,(title,color)->
-                    Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
-                        Text(counts[i].toString(),fontWeight=FontWeight.Bold,fontSize=22.sp,color=color)
-                        Hint(title,color=color)
-                    }
-                }
-            }
-            val nextEmpty = sheet.nextUnseen
-            if(nextEmpty!=null)TextButton(onClick={onPick(nextEmpty)},modifier=Modifier.align(Alignment.CenterHorizontally)){
-                Text("跳到下一道未答题 · 第 ${nextEmpty+1} 题")
-                Spacer(Modifier.width(5.dp));Icon(StudyIcons.arrowRight,null,Modifier.size(16.dp))
-            }
-            Spacer(Modifier.height(6.dp))
-            LazyVerticalGrid(state=scroll,columns=GridCells.Adaptive(49.dp),modifier=Modifier.fillMaxWidth().heightIn(max=386.dp),
-                horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(10.dp),
-                contentPadding=PaddingValues(vertical=12.dp)){
-                itemsIndexed(codes){i,v->
-                    val shape=RoundedCornerShape(13.dp)
-                    Box(Modifier.heightIn(min=49.dp).semantics{stateDescription=when(v){1->"答对";2->"答错";3->"看过解析";else->"未答"}}
-                        .clip(shape).background(when(v){1->RightBg;2->Peach;3->Mist;else->Wash})
-                        .then(if(selected==i)Modifier.border(2.dp,Pine,shape) else Modifier)
-                        .clickable {onPick(i)},contentAlignment=Alignment.Center){
-                        Text((i+1).toString(),color=when(v){1->Good;2->Coral;3->Pine;else->Ink},fontSize=15.sp,fontWeight=FontWeight.Medium)
-                    }
-                }
-            }
-        }
-    }
-}
-
 
 @Composable internal fun SourceLink(title:String,url:String){
     val context=LocalContext.current

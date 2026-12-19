@@ -102,7 +102,7 @@ import androidx.compose.ui.semantics.semantics
     }
     if(ask)AlertDialog(onDismissRequest={ask=false},title={Heading("导入正版常规体",19)},text={
         Text("请选择你有权在此设备使用的 Times New Roman 常规体 TTF 或 OTF 文件，最大 8 MiB。只在本机保存副本。导入后优先使用，不影响原文件和系统设置。")
-    },confirmButton={TextButton({ask=false;choose.launch(arrayOf("*/*"))}){Text("选择字体文件")}},dismissButton={TextButton({ask=false}){Text("取消")}})
+    },confirmButton={TextButton({ask=false;runCatching { choose.launch(arrayOf("*/*")) }.onFailure { vm.alert = "无法打开系统文件选择器" }}){Text("选择字体文件")}},dismissButton={TextButton({ask=false}){Text("取消")}})
     if(remove)AlertDialog(onDismissRequest={remove=false},title={Heading("移除本机副本？",19)},text={Text("将重新检测手机上的 Times New Roman，没有时使用 Tinos。")},confirmButton={
         TextButton({remove=false;holder.remove()}){Text("移除")}},dismissButton={TextButton({remove=false}){Text("取消")}})
 }
